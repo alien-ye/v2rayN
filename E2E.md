@@ -15,6 +15,30 @@ Expand **Live settings** in **E2E pools**. Edit the values and review the previo
 
 在 **信息 → E2E 节点池 → 自动选路参数** 调整。预览沿用上一轮的一对线路，只判断常规门槛。**填入固定 40 ms** 只改上下限和领先比例。点击 **保存并应用** 后，下一轮使用新参数，保留冷却和切换保持期。默认要求综合与即时优势都达到当前基础分的 15%，最低 15 ms，最高 80 ms。抖动只计入评分。
 
+### File editing
+
+Automatic mode creates `guiConfigs/e2e-routing.json` alongside the active `guiNConfig.json` on first use. The panel writes the same file using a temporary file and rename. While this policy is active, the client checks file metadata once per second, loads changed settings and wakes the worker. A running probe may finish before new settings take effect. An invalid edit keeps the last good in-memory settings and emits a message. At a fresh startup an invalid file leaves defaults in effect. Missing properties use their defaults, including when a previously customized property is omitted. Keys are case sensitive. Use UTF-8. Comments and trailing commas are accepted but a panel save rewrites the entire file.
+
+首次启用会自动生成 **guiConfigs/e2e-routing.json**，与实际使用的 guiNConfig.json 在同一目录。保存后约一秒检查变更，下一轮生效。文件有错会提示并保留内存中的有效参数。面板保存会重写完整文件。字段区分大小写，缺失项取默认值。
+
+| Key | Default | Range | Meaning |
+| --- | ---: | ---: | --- |
+| MinimumMs | 15 | 1–1000 | 最小优势 / minimum advantage |
+| MaximumMs | 80 | MinimumMs–1000 | 最大门槛 / cap |
+| GainPercent | 15 | 0–50 | 领先比例 / relative margin |
+| JitterFactor | 1 | 0–5 | 抖动权重 / deviation multiplier |
+| StaleMinutes | 30 | 5–180 | 过期分钟 / freshness |
+| ReserveJitterMs | 100 | 10–500 | 入池抖动上限 / pool deviation cap |
+| SamplePenaltyMs | 50 | 0–200 | 小样本惩罚系数 / sample penalty scale |
+| TimeoutSeconds | 5 | 2–10 | 客户端探测秒数 / client deadline |
+| DegradedPercent | 50 | 20–200 | 劣化比例 / slowdown trigger |
+| HoldMinutes | 15 | 0–120 | 保持分钟 / minimum hold |
+| RequiredWins | 2 | 2–5 | 常规确认次数 / normal wins |
+| ConfirmSeconds | 10 | 3–120 | 复测间隔 / confirmation delay |
+| IntervalMinutes | 5 | 1–60 | 巡检间隔 / regular interval |
+
+To try a fixed 40 ms margin, set `MinimumMs` and `MaximumMs` to 40 and `GainPercent` to 0. Leave other keys unchanged.
+
 ## What gets measured
 
 - The normal probe sends two requests through one HTTP client per route. The first includes connection setup. The second can reuse the connection if the server keeps it open. The default client deadline is five seconds for the pair. A retry has its own deadline. Core log durations may exceed this deadline. Use an HTTPS latency URL ending in 204 that returns HTTP 204. Other paths use HEAD and require a successful response. Redirects are disabled. Neither request reads a response body.
@@ -38,6 +62,8 @@ Expand **Live settings** in **E2E pools**. Edit the values and review the previo
 ## Reading a decision
 
 **Tested 9/108** means nine probes out of 108 candidate routes. **Explored** counts distinct routes with a retained probe attempt, including failures. The current-round rank uses only successful live observations. It includes first and repeat times and adjusted cost for the top two. The reason line reports whether the minimum hold, bounded threshold, a confirmation, a failure or a 16 KiB comparison determined the choice. Gains are relative to the route before a switch. Both adjusted and live gains must clear the margin in a normal latency-based switch.
+
+Failed probe details pair the core tag with the configured front and exit. A tag identifies the selected outbound. It cannot establish which hops completed a handshake.
 
 The group ranking uses historical estimates from the current slot or overall history. Lower estimates are better. A dash marks an unranked route. Counts and membership are refreshed after each batch. The active route is counted once, separately. The two best eligible alternatives are leaders, the next twelve form the reserve and other eligible routes rotate. Routes with an initial strike, no usable result or expired cooldown await recheck. Cooling routes wait until their retry time. Unseen routes have no retained attempt. Changing performance can move a route in either direction. The window reads the latest snapshot without issuing additional requests.
 

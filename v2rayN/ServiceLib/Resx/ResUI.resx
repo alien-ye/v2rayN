@@ -2193,4 +2193,19 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eStaleMinutes" xml:space="preserve">
     <value>Stale min (5–180)</value>
   </data>
+  <data name="E2eFileApplied" xml:space="preserve">
+    <value>e2e-routing.json applied.</value>
+  </data>
+  <data name="E2eFileInvalid" xml:space="preserve">
+    <value>Cannot load e2e-routing.json. Check permissions, field names and ranges. Keeping current settings.</value>
+  </data>
+  <data name="E2eFileEdited" xml:space="preserve">
+    <value>File changed. Saving will replace the external edits.</value>
+  </data>
+  <data name="E2eFailedRoutes" xml:space="preserve">
+    <value>Failed probe plans</value>
+  </data>
+  <data name="E2eDeadline" xml:space="preserve">
+    <value>Probe timeout</value>
+  </data>
 </root>

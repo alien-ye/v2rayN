@@ -17,6 +17,8 @@ public class CoreManager
     private bool _linuxSudo = false;
     private CancellationTokenSource? _autoStop;
     private volatile AutoE2eService? _autoMonitor;
+    private readonly Lazy<WebRouteSettingsFile> _routing = new(() => new(Utils.GetConfigPath(WebRouteSettingsFile.FileName)));
+    public WebRouteSettings E2eSettings => _routing.Value.Current;
     public WebRoutePools? E2ePools => _autoMonitor?.Pools;
     private Task _autoTask = Task.CompletedTask;
     private Func<bool, string, Task>? _updateFunc;
@@ -105,11 +107,12 @@ public class CoreManager
         {
             if (mainContext.AutoE2e is { } plan)
             {
+                var loaded = await _routing.Value.RefreshAsync(create: true);
                 var monitor = new AutoE2eService(plan, _config.SpeedTestItem, AppManager.Instance.StatePort2,
-                    NoticeManager.Instance.SendMessageEx);
+                    NoticeManager.Instance.SendMessageEx, E2eSettings);
                 _autoStop = new CancellationTokenSource();
                 _autoMonitor = monitor;
-                _autoTask = monitor.RunAsync(_autoStop.Token);
+                _autoTask = MonitorRoutesAsync(monitor, loaded, _autoStop.Token);
             }
             await UpdateFunc(true, $"{node.GetSummary()}");
         }
@@ -162,21 +165,42 @@ public class CoreManager
         return RunProcess(CoreInfoManager.Instance.GetCoreInfo(core), fileName, true, false);
     }
 
+    private async Task MonitorRoutesAsync(AutoE2eService monitor, WebSettingsChange loaded, CancellationToken ct)
+    {
+        var worker = monitor.RunAsync(ct);
+        var invalid = false;
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (!worker.IsCompleted)
+            {
+                if (loaded == WebSettingsChange.Applied)
+                {
+                    monitor.Apply(E2eSettings);
+                    NoticeManager.Instance.SendMessageEx(AutoE2ePlan.Text("FileApplied"));
+                }
+                else if (loaded == WebSettingsChange.Invalid && !invalid)
+                {
+                    NoticeManager.Instance.SendMessageEx(AutoE2ePlan.Text("FileInvalid"));
+                }
+                invalid = loaded == WebSettingsChange.Invalid;
+                await timer.WaitForNextTickAsync(ct);
+                loaded = await _routing.Value.RefreshAsync();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        await worker;
+    }
+
     public async Task<bool> ApplyE2eSettingsAsync(WebRouteSettings options)
     {
-        if (!options.IsValid)
+        if (!await _routing.Value.SaveAsync(options))
         {
             return false;
         }
-        var settings = _config.SpeedTestItem;
-        var previous = settings.E2eRouting;
-        settings.E2eRouting = options;
-        if (await ConfigHandler.SaveConfig(_config) != 0)
-        {
-            settings.E2eRouting = previous;
-            return false;
-        }
-        _autoMonitor?.Apply(options);
+        _autoMonitor?.Apply(E2eSettings);
         return true;
     }
 

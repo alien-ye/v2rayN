@@ -23,6 +23,7 @@ public partial class E2ePoolsWindow : Window
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) =>
         {
+            RefreshSettings();
             if (!ReferenceEquals(_snapshot, CoreManager.Instance.E2ePools))
             {
                 RefreshPools();

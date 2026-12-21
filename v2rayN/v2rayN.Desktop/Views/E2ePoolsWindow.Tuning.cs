@@ -4,6 +4,7 @@ namespace v2rayN.Desktop.Views;
 
 public partial class E2ePoolsWindow
 {
+    private WebRouteSettings _loaded = new();
     private readonly Dictionary<string, TextBox> _fields = new();
 
     private void InitializeTuning()
@@ -32,7 +33,8 @@ public partial class E2ePoolsWindow
                 Preview();
             };
         }
-        LoadFields(WebRouteSettings.Validated(AppManager.Instance.Config.SpeedTestItem.E2eRouting));
+        _loaded = CoreManager.Instance.E2eSettings;
+        LoadFields(_loaded);
         btnDefaults.Click += (_, _) => LoadFields(new());
         btnForty.Click += (_, _) =>
         {
@@ -59,6 +61,23 @@ public partial class E2ePoolsWindow
                 expTuning.IsEnabled = true;
             }
         };
+    }
+
+    private void RefreshSettings()
+    {
+        var current = CoreManager.Instance.E2eSettings;
+        if (current != _loaded)
+        {
+            if (ReadFields() == _loaded)
+            {
+                LoadFields(current);
+            }
+            else if (ReadFields() != current)
+            {
+                txtStatus.Text = AutoE2ePlan.Text("FileEdited");
+            }
+            _loaded = current;
+        }
     }
 
     private void LoadFields(WebRouteSettings value)

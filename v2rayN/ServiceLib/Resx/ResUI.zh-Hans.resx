@@ -2185,4 +2185,19 @@
   <data name="E2eStaleMinutes" xml:space="preserve">
     <value>过期分钟 (5–180)</value>
   </data>
+  <data name="E2eFileApplied" xml:space="preserve">
+    <value>已应用 e2e-routing.json，下一轮生效。</value>
+  </data>
+  <data name="E2eFileInvalid" xml:space="preserve">
+    <value>无法加载 e2e-routing.json，请检查权限、字段和取值范围。继续使用当前参数。</value>
+  </data>
+  <data name="E2eFileEdited" xml:space="preserve">
+    <value>文件已有更改，保存将覆盖外部修改。</value>
+  </data>
+  <data name="E2eFailedRoutes" xml:space="preserve">
+    <value>失败探测的配置路径</value>
+  </data>
+  <data name="E2eDeadline" xml:space="preserve">
+    <value>探测超时</value>
+  </data>
 </root>

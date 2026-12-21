@@ -223,8 +223,6 @@ public class WebRoutePoolTests
         var other = new E2eResult(Route(2, 165), new(165, 165));
         await policy.Choose(active, [active, other], Now).Reason.Should().BeEqualTo(WebRouteReason.Pending);
         var settings = WebRouteSettings.FortyMs;
-        var saved = new SpeedTestItem { E2eRouting = settings };
-        await JsonSerializer.Deserialize<SpeedTestItem>(JsonSerializer.Serialize(saved))!.E2eRouting.Should().BeEqualTo(settings);
         await (settings with { MaximumMs = 39 }).IsValid.Should().BeFalse();
         await (settings with { TimeoutSeconds = 0 }).IsValid.Should().BeFalse();
         policy.Configure(settings);
@@ -305,5 +303,39 @@ public class WebRoutePoolTests
         await page.Compare(active, a, 300, 200, Now + 1800).Samples.Should().BeEqualTo(2);
         await page.Compare(active, a, 300, 200, Now + 2700).Switch.Should().BeTrue();
         await page.Compare(active, b, 300, 200, Now + 4600).Samples.Should().BeEqualTo(1);
+    }
+
+    [Test]
+    public async Task SettingsFile_ShouldCreateReloadAndKeepLastGoodOnInvalidEdits()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, WebRouteSettingsFile.FileName);
+            var file = new WebRouteSettingsFile(path);
+            await file.RefreshAsync(create: true);
+            await File.Exists(path).Should().BeTrue();
+            await (await file.SaveAsync(WebRouteSettings.FortyMs)).Should().BeTrue();
+            var reader = new WebRouteSettingsFile(path);
+            await (await reader.RefreshAsync()).Should().BeEqualTo(WebSettingsChange.Applied);
+            await reader.Current.Should().BeEqualTo(WebRouteSettings.FortyMs);
+            await (await reader.RefreshAsync()).Should().BeEqualTo(WebSettingsChange.None);
+            string[] bad = ["{", "null", """{"GainPercen":10}""", """{"MaximumMs":7}""",
+                """{"MinimumMs":50,"MinimumMs":45}""", """{"RequiredWins":1}"""];
+            foreach (var json in bad)
+            {
+                await File.WriteAllTextAsync(path, json);
+                await (await reader.RefreshAsync()).Should().BeEqualTo(WebSettingsChange.Invalid);
+                await reader.Current.Should().BeEqualTo(WebRouteSettings.FortyMs);
+                await (await File.ReadAllTextAsync(path)).Should().BeEqualTo(json);
+            }
+            await File.WriteAllTextAsync(path, """{"HoldMinutes":0,"JitterFactor":1.5}""");
+            await (await reader.RefreshAsync()).Should().BeEqualTo(WebSettingsChange.Applied);
+            await reader.Current.Should().BeEqualTo(new WebRouteSettings { HoldMinutes = 0, JitterFactor = 1.5 });
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
     }
 }

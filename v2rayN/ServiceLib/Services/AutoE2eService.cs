@@ -2,7 +2,8 @@ using System.Net.Http.Json;
 
 namespace ServiceLib.Services;
 
-public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int apiPort, Action<string> report)
+public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int apiPort, Action<string> report,
+    WebRouteSettings? initial = null)
 {
     private readonly ConcurrentDictionary<string, TaskCompletionSource<int>> _probing = new();
 
@@ -33,11 +34,19 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
     }
 
-    private volatile WebRouteSettings _requested = WebRouteSettings.Validated(settings.E2eRouting);
+    private volatile WebRouteSettings _requested = WebRouteSettings.Validated(initial);
     private readonly SemaphoreSlim _changed = new(0, 1);
     private WebRouteSettings _round = new();
 
     public void Apply(WebRouteSettings options)
+    {
+        lock (_changed)
+        {
+            ApplyLocked(options);
+        }
+    }
+
+    private void ApplyLocked(WebRouteSettings options)
     {
         if (options.IsValid && options != _requested)
         {
@@ -192,9 +201,18 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             pools = pools with { Comparison = WebRouteComparison.Between(next, alternative) };
         }
         _pools = pools;
+        var failures = results.Where(r => !r.Timing.Success).Select(r =>
+        {
+            var cause = r.Timing.TimedOut ? AutoE2ePlan.Text("Deadline")
+                : r.Timing.HttpStatus > 0 ? $"HTTP {r.Timing.HttpStatus}" : ResUI.OperationFailed;
+            var name = r.Route.Front.Remarks.Replace('\r', ' ').Replace('\n', ' ');
+            return $"{plan.Tag(r.Route.Front)} · {name} → {plan.Exit.Remarks} · {cause}";
+        });
+        var details = string.Join(Environment.NewLine + "    ", failures);
         report(WebRouteLog.Format(decision, results.Count, pools, page) + Environment.NewLine + "    "
             + string.Format(AutoE2ePlan.Text("ProbeErrors"), _round.TimeoutSeconds, results.Count(r => r.Timing.TimedOut),
-                results.Count(r => r.Timing.HttpStatus == 503), results.Count(r => r.Timing.HttpStatus == 429)));
+                results.Count(r => r.Timing.HttpStatus == 503), results.Count(r => r.Timing.HttpStatus == 429))
+            + (details.Length == 0 ? "" : Environment.NewLine + "    " + AutoE2ePlan.Text("FailedRoutes") + " · " + details));
     }
 
     private async Task<WebTiming> ProbeAsync(E2eRoute route, CancellationToken ct)

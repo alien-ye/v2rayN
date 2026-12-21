@@ -1905,4 +1905,25 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="menuAddMasqueServer" xml:space="preserve">
     <value>Add [MASQUE]</value>
   </data>
+  <data name="E2eMenu" xml:space="preserve">
+    <value>Incremental E2E speed test…</value>
+  </data>
+  <data name="E2eExit" xml:space="preserve">
+    <value>Choose fixed exit</value>
+  </data>
+  <data name="E2eStart" xml:space="preserve">
+    <value>Test routes</value>
+  </data>
+  <data name="E2eHint" xml:space="preserve">
+    <value>{0} selected profiles as front proxies. Each run tests up to {1} two-hop routes and reads up to {3} MiB on each of {2} routes. Subscription chains are ignored. A dash means download skipped. Your active route stays unchanged.</value>
+  </data>
+  <data name="E2eEmpty" xml:space="preserve">
+    <value>No eligible routes. Check both profiles and core compatibility, or retry after the 10-minute cooldown.</value>
+  </data>
+  <data name="E2eBest" xml:space="preserve">
+    <value>Recommended this round · {0}</value>
+  </data>
+  <data name="E2eNoSpeed" xml:space="preserve">
+    <value>No successful download. Check the core and test URLs.</value>
+  </data>
 </root>

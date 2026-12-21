@@ -1897,4 +1897,25 @@
   <data name="menuAddMasqueServer" xml:space="preserve">
     <value>添加 [MASQUE]</value>
   </data>
+  <data name="E2eMenu" xml:space="preserve">
+    <value>E2E 增量测速…</value>
+  </data>
+  <data name="E2eExit" xml:space="preserve">
+    <value>选择固定落地</value>
+  </data>
+  <data name="E2eStart" xml:space="preserve">
+    <value>开始测速</value>
+  </data>
+  <data name="E2eHint" xml:space="preserve">
+    <value>已选 {0} 个前置候选。每轮最多测 {1} 条双跳链路的延迟，其中 {2} 条各读取最多 {3} MiB。忽略订阅中的前置和落地设置，横线表示本轮未测下载，不会切换当前代理。</value>
+  </data>
+  <data name="E2eEmpty" xml:space="preserve">
+    <value>没有可测链路。请检查前置和落地配置及内核兼容性，或等待 10 分钟冷却期结束。</value>
+  </data>
+  <data name="E2eBest" xml:space="preserve">
+    <value>本轮推荐 · {0}</value>
+  </data>
+  <data name="E2eNoSpeed" xml:space="preserve">
+    <value>本轮下载均未成功，请检查内核及测速地址。</value>
+  </data>
 </root>

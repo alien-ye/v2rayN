@@ -402,3 +402,11 @@ FodyWeavers.xsd
 # JetBrains Rider
 .idea/
 *.sln.iml
+
+# Local development and credentials
+.env*
+!.env.example
+*.key
+*.pem
+.venv/
+.codectx/

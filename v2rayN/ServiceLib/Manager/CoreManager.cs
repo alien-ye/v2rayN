@@ -118,8 +118,7 @@ public class CoreManager
         await UpdateFunc(false, string.Format(ResUI.StartService, DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
         await UpdateFunc(false, configPath);
 
-        var coreInfo = CoreInfoManager.Instance.GetCoreInfo(coreType);
-        return await RunProcess(coreInfo, fileName, true, false);
+        return await RunSpeedtestCoreAsync(coreType, fileName);
     }
 
     public async Task<ProcessService?> LoadCoreConfigSpeedtest(ServerTestItem testItem)
@@ -139,9 +138,12 @@ public class CoreManager
             return null;
         }
 
-        var coreType = context.RunCoreType;
-        var coreInfo = CoreInfoManager.Instance.GetCoreInfo(coreType);
-        return await RunProcess(coreInfo, fileName, true, false);
+        return await RunSpeedtestCoreAsync(context.RunCoreType, fileName);
+    }
+
+    internal Task<ProcessService?> RunSpeedtestCoreAsync(ECoreType core, string fileName)
+    {
+        return RunProcess(CoreInfoManager.Instance.GetCoreInfo(core), fileName, true, false);
     }
 
     public async Task CoreStop()

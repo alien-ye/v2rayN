@@ -1926,4 +1926,22 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eNoSpeed" xml:space="preserve">
     <value>No successful download. Check the core and test URLs.</value>
   </data>
+  <data name="E2eAuto" xml:space="preserve">
+    <value>E2E auto test and select</value>
+  </data>
+  <data name="E2eAutoHelp" xml:space="preserve">
+    <value>Use the subscription’s fixed exit. Probe up to 9 routes every 5 min and sample up to two 1 MiB downloads every 15 min or on failure. Check Messages for results.</value>
+  </data>
+  <data name="E2eAutoInvalid" xml:space="preserve">
+    <value>E2E needs a sing-box policy group with a unique, valid subscription exit, no extra previous proxy or full template, and at least one compatible front.</value>
+  </data>
+  <data name="E2eAutoActive" xml:space="preserve">
+    <value>E2E · Active</value>
+  </data>
+  <data name="E2eAutoSwitch" xml:space="preserve">
+    <value>E2E · Switched</value>
+  </data>
+  <data name="E2eAutoFailed" xml:space="preserve">
+    <value>E2E · Automatic test failed. Retrying in 5 minutes.</value>
+  </data>
 </root>

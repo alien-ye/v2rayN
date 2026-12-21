@@ -15,6 +15,8 @@ public class CoreManager
     private ProcessService? _processService;
     private ProcessService? _processPreService;
     private bool _linuxSudo = false;
+    private CancellationTokenSource? _autoStop;
+    private Task _autoTask = Task.CompletedTask;
     private Func<bool, string, Task>? _updateFunc;
     private const string _tag = "CoreHandler";
 
@@ -99,6 +101,13 @@ public class CoreManager
 
         if (_processService != null)
         {
+            if (mainContext.AutoE2e is { } plan)
+            {
+                var monitor = new AutoE2eService(plan, _config.SpeedTestItem, AppManager.Instance.StatePort2,
+                    NoticeManager.Instance.SendMessageEx);
+                _autoStop = new CancellationTokenSource();
+                _autoTask = monitor.RunAsync(_autoStop.Token);
+            }
             await UpdateFunc(true, $"{node.GetSummary()}");
         }
     }
@@ -131,7 +140,11 @@ public class CoreManager
 
         var fileName = string.Format(Global.CoreSpeedtestConfigFileName, Utils.GetGuid(false));
         var configPath = Utils.GetBinConfigPath(fileName);
-        var (context, _) = await CoreConfigContextBuilder.Build(_config, node);
+        var (context, validation) = await CoreConfigContextBuilder.Build(_config, node);
+        if (!validation.Success)
+        {
+            return null;
+        }
         var result = await CoreConfigHandler.GenerateClientSpeedtestConfig(_config, context, testItem, configPath);
         if (result.Success != true)
         {
@@ -148,6 +161,13 @@ public class CoreManager
 
     public async Task CoreStop()
     {
+        if (_autoStop is { } stop)
+        {
+            _autoStop = null;
+            stop.Cancel();
+            await _autoTask;
+            stop.Dispose();
+        }
         try
         {
             if (_linuxSudo)

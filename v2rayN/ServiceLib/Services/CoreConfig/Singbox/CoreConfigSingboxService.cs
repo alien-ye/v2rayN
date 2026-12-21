@@ -57,6 +57,11 @@ public partial class CoreConfigSingboxService(CoreConfigContext context)
 
             ConvertGeo2Ruleset();
 
+            if (context.AutoE2e is { } auto)
+            {
+                GenProbeInbound(auto);
+            }
+
             ret.Msg = string.Format(ResUI.SuccessfulConfiguration, "");
             ret.Success = true;
 

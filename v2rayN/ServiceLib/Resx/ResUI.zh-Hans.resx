@@ -1918,4 +1918,22 @@
   <data name="E2eNoSpeed" xml:space="preserve">
     <value>本轮下载均未成功，请检查内核及测速地址。</value>
   </data>
+  <data name="E2eAuto" xml:space="preserve">
+    <value>E2E 自动测速与选路</value>
+  </data>
+  <data name="E2eAutoHelp" xml:space="preserve">
+    <value>沿用本组订阅的固定落地。每 5 分钟探测最多 9 条链路，每 15 分钟或故障时最多采样 2 条，每条 1 MiB。结果见信息栏。</value>
+  </data>
+  <data name="E2eAutoInvalid" xml:space="preserve">
+    <value>E2E 需要 sing-box 策略组、订阅中唯一有效的落地、至少一个兼容的前置。请勿额外配置前置或完整配置模板。</value>
+  </data>
+  <data name="E2eAutoActive" xml:space="preserve">
+    <value>E2E · 当前链路</value>
+  </data>
+  <data name="E2eAutoSwitch" xml:space="preserve">
+    <value>E2E · 已切换</value>
+  </data>
+  <data name="E2eAutoFailed" xml:space="preserve">
+    <value>E2E · 自动测速失败，5 分钟后重试。</value>
+  </data>
 </root>

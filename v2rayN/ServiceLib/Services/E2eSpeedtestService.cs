@@ -74,10 +74,17 @@ public static class E2eSpeedtestService
     }
 
     public static async Task<List<E2eResult>> MeasureAsync(IEnumerable<E2eRoute> candidates, long now,
-        Func<E2eRoute, bool, CancellationToken, Task<double>> probe, CancellationToken ct)
+        Func<E2eRoute, bool, CancellationToken, Task<double>> probe, CancellationToken ct,
+        E2eRoute? active = null, bool sampleSpeed = true)
     {
         var results = new List<E2eResult>();
-        foreach (var route in Select(candidates, now))
+        var selected = Select(candidates, now);
+        if (active != null)
+        {
+            selected.Remove(active);
+            selected.Insert(0, active);
+        }
+        foreach (var route in selected.Take(ProbeLimit))
         {
             ct.ThrowIfCancellationRequested();
             var delay = await probe(route, false, ct);
@@ -86,9 +93,11 @@ public static class E2eSpeedtestService
 
         // Confirm the incumbent and sample one challenger with the oldest bandwidth data.
         var healthy = results.Where(r => r.Delay > 0).ToList();
-        var best = healthy.OrderByDescending(r => r.Route.History.Score(now)).ThenBy(r => r.Delay).Take(1);
+        var best = healthy.OrderByDescending(r => r.Route == active)
+            .ThenByDescending(r => r.Route.History.Score(now)).ThenBy(r => r.Delay).Take(1);
         var explore = healthy.OrderBy(r => r.Route.History.LastDownload).ThenBy(r => r.Delay);
-        foreach (var result in best.Concat(explore).Distinct().Take(DownloadLimit))
+        var downloads = sampleSpeed || (active != null && results[0].Delay <= 0) ? DownloadLimit : 0;
+        foreach (var result in best.Concat(explore).Distinct().Take(downloads))
         {
             ct.ThrowIfCancellationRequested();
             var speed = await probe(result.Route, true, ct);
@@ -116,19 +125,34 @@ public static class E2eSpeedtestService
         }
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var routes = await LoadRoutesAsync(await app.GetProfileItemsOrderedByIndexIds(frontIds), exit,
+            config.SpeedTestItem, null, now, ct);
+        var results = await MeasureAsync(routes, now, async (route, download, token) =>
+        {
+            var label = download ? ResUI.LvTestSpeed : ResUI.LvTestDelay;
+            progress($"{label} · {route.Front.Remarks} → {exit.Remarks}");
+            return await ProbeAsync(route, config, download, token);
+        }, ct);
+        await SaveAsync(results);
+        return results;
+    }
+
+    internal static async Task<List<E2eRoute>> LoadRoutesAsync(List<ProfileItem> fronts, ProfileItem exit,
+        SpeedTestItem settings, ECoreType? forcedCore, long now, CancellationToken ct)
+    {
         var db = SQLiteHelper.Instance;
         var cutoff = now - (30 * 86400);
         await db.ExecuteAsync($"delete from E2eRouteHistory where LastProbe < {cutoff}");
         var candidates = new Dictionary<string, (ProfileItem Front, ECoreType Core)>();
-        foreach (var front in await app.GetProfileItemsOrderedByIndexIds(frontIds))
+        foreach (var front in fronts)
         {
-            var core = app.GetCoreType(front, front.ConfigType);
-            if (front.IndexId == exitId || core is not (ECoreType.Xray or ECoreType.sing_box)
+            var core = forcedCore ?? AppManager.Instance.GetCoreType(front, front.ConfigType);
+            if (front.IndexId == exit.IndexId || core is not (ECoreType.Xray or ECoreType.sing_box)
                 || !E2eRoute.CanUse(front, core) || !E2eRoute.CanUse(exit, core))
             {
                 continue;
             }
-            var key = E2eRoute.Key(front, exit, core, config.SpeedTestItem);
+            var key = E2eRoute.Key(front, exit, core, settings);
             candidates[key] = (front, core);
         }
 
@@ -146,17 +170,15 @@ public static class E2eSpeedtestService
             }
         }
 
-        var results = await MeasureAsync(routes, now, async (route, download, token) =>
-        {
-            var label = download ? ResUI.LvTestSpeed : ResUI.LvTestDelay;
-            progress($"{label} · {route.Front.Remarks} → {exit.Remarks}");
-            return await ProbeAsync(route, config, download, token);
-        }, ct);
+        return routes;
+    }
+
+    internal static async Task SaveAsync(List<E2eResult> results)
+    {
         foreach (var result in results)
         {
-            await db.ReplaceAsync(result.Route.History);
+            await SQLiteHelper.Instance.ReplaceAsync(result.Route.History);
         }
-        return results;
     }
 
     private static async Task<double> ProbeAsync(E2eRoute route, Config config, bool download, CancellationToken ct)
@@ -223,7 +245,8 @@ public static class E2eSpeedtestService
         }
     }
 
-    public static async Task<double> MeasureHttpAsync(HttpClient client, string url, bool download, CancellationToken ct)
+    public static async Task<double> MeasureHttpAsync(HttpClient client, string url, bool download, CancellationToken ct,
+        int byteLimit = SampleBytes)
     {
         var timer = Stopwatch.StartNew();
         using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -236,9 +259,9 @@ public static class E2eSpeedtestService
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         var buffer = new byte[64 * 1024];
         var total = 0;
-        while (total < SampleBytes)
+        while (total < byteLimit)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, SampleBytes - total)), ct);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, byteLimit - total)), ct);
             if (read == 0)
             {
                 break;

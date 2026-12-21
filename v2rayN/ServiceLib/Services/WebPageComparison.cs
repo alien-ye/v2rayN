@@ -13,8 +13,31 @@ public sealed class WebPageComparison
 {
     public const int Bytes = 16 * 1024;
     private long _lastAttempt;
-    private (string Active, string Candidate) _pair;
-    private readonly Queue<(int Active, int Candidate, long At)> _samples = new();
+    private readonly Dictionary<(string Active, string Candidate), Queue<(int Active, int Candidate, long At)>> _pairs = new();
+
+    private WebRouteSettings _settings = new();
+
+    public void Configure(WebRouteSettings settings)
+    {
+        if (_settings != settings)
+        {
+            _settings = WebRouteSettings.Validated(settings);
+            _pairs.Clear();
+            // Keep the rate limit across edits.
+        }
+    }
+
+    public string? FollowUp(E2eRoute active, long now)
+    {
+        if (now - _lastAttempt < 900)
+        {
+            return null;
+        }
+        Expire(now);
+        return _pairs.Where(p => p.Key.Active == active.History.RouteKey && p.Value.Count < 3)
+            .OrderByDescending(p => p.Value.Count).ThenBy(p => p.Value.Peek().At)
+            .Select(p => p.Key.Candidate).FirstOrDefault();
+    }
 
     public E2eResult? Candidate(E2eResult current, IEnumerable<E2eResult> results, long now)
     {
@@ -24,12 +47,14 @@ public sealed class WebPageComparison
             return null;
         }
 
-        var margin = Math.Max(12, 0.15 * current.Cost);
+        Expire(now);
+        var margin = WebSwitchMargin.For(_settings, current.BaseMs).RequiredMs;
         var other = results.Where(r => r != current && r.Timing.Success
             && r.Route.History.Samples >= 2 && r.Route.History.Strikes == 0
             && Math.Abs(r.Cost - current.Cost) <= margin
             && Math.Abs(r.Timing.Cost - current.Timing.Cost) <= margin)
-            .MinBy(r => r.Cost);
+            .OrderByDescending(r => _pairs.ContainsKey((current.Route.History.RouteKey, r.Route.History.RouteKey)))
+            .ThenBy(r => r.Cost).FirstOrDefault();
         if (other != null)
         {
             _lastAttempt = now;
@@ -37,39 +62,55 @@ public sealed class WebPageComparison
         return other;
     }
 
+    private void Expire(long now)
+    {
+        foreach (var (key, samples) in _pairs.ToArray())
+        {
+            while (samples.Count > 0 && now - samples.Peek().At > 3600)
+            {
+                samples.Dequeue();
+            }
+            if (samples.Count == 0)
+            {
+                _pairs.Remove(key);
+            }
+        }
+    }
+
     public WebPageResult Compare(E2eResult current, E2eResult other, int activeMs, int otherMs, long now)
     {
-        WebPageResult Result(WebPageVerdict verdict) => new(other, activeMs, otherMs, verdict, _samples.Count);
+        Expire(now);
         var pair = (current.Route.History.RouteKey, other.Route.History.RouteKey);
-        if (_pair != pair)
+        if (!_pairs.TryGetValue(pair, out var samples))
         {
-            _samples.Clear();
-            _pair = pair;
+            samples = new();
         }
+        WebPageResult Result(WebPageVerdict verdict) => new(other, activeMs, otherMs, verdict, samples.Count);
         if (activeMs <= 0 || otherMs <= 0)
         {
             return Result(WebPageVerdict.Failed);
         }
-        _samples.Enqueue((activeMs, otherMs, now));
-        while (_samples.Count > 3 || now - _samples.Peek().At > 3600)
+        _pairs[pair] = samples;
+        samples.Enqueue((activeMs, otherMs, now));
+        while (samples.Count > 3)
         {
-            _samples.Dequeue();
+            samples.Dequeue();
         }
-        if (_samples.Count < 3)
+        if (samples.Count < 3)
         {
             return Result(WebPageVerdict.Collecting);
         }
-        if (_samples.Any(s => s.Candidate >= s.Active))
+        if (samples.Any(s => s.Candidate >= s.Active))
         {
             return Result(WebPageVerdict.Inconsistent);
         }
 
-        var active = _samples.Select(s => s.Active).Order().ToArray();
-        var candidate = _samples.Select(s => s.Candidate).Order().ToArray();
+        var active = samples.Select(s => s.Active).Order().ToArray();
+        var candidate = samples.Select(s => s.Candidate).Order().ToArray();
         static int Jitter(int[] ms) => Math.Min(ms[1] - ms[0], ms[2] - ms[1]);
-        var noise = 1.5 * (Jitter(active) + Jitter(candidate));
-        var margin = Math.Max(12, Math.Max(0.15 * active[1], noise));
-        return Result(active[1] - candidate[1] >= margin + Math.Max(0, other.Cost - current.Cost)
+        var margin = WebSwitchMargin.For(_settings, active[1]).RequiredMs;
+        var gain = active[1] - candidate[1] + _settings.JitterFactor * (Jitter(active) - Jitter(candidate));
+        return Result(gain >= margin + Math.Max(0, other.Cost - current.Cost)
             ? WebPageVerdict.Switch : WebPageVerdict.BelowMargin);
     }
 

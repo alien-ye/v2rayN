@@ -75,11 +75,15 @@ public class WebRoutePoolTests
         var pools = WebRoutePolicy.Pools(routes, active, time);
         await pools.Count(WebPool.Leader).Should().BeEqualTo(2);
         await pools.Count(WebPool.Reserve).Should().BeEqualTo(12);
-        await pools.Count(WebPool.Rotation).Should().BeEqualTo(93);
+        await (pools.Count(WebPool.Rotation) + pools.Count(WebPool.Stale)).Should().BeEqualTo(93);
+        // Compare promotions on equally fresh histories with the same sample counts.
+        routes = Enumerable.Range(0, 108).Select(i => Route(i, 150 + i)).ToList();
+        active = routes[0];
+        time = Now;
         var late = routes.Last();
         WebPool Band(E2eRoute r) => WebRoutePolicy.Pools(routes, active, time).Rows.Single(x => x.Name == r.Front.Remarks).Kind;
         await Band(late).Should().BeEqualTo(WebPool.Rotation);
-        foreach (var cost in new[] { 160, 160, 160 })
+        foreach (var cost in new[] { 182, 182, 182 })
         {
             late.History.Record(++time, cost, false);
         }
@@ -145,8 +149,9 @@ public class WebRoutePoolTests
         active.Route.History.JitterMs = 40;
         other.Route.History.JitterMs = 40;
         var noisy = policy.Choose(active, [active, other], Now);
-        await noisy.Margin!.RequiredMs.Should().BeEqualTo(120d);
-        await noisy.Reason.Should().BeEqualTo(WebRouteReason.BelowMargin);
+        await noisy.Margin!.RequiredMs.Should().BeEqualTo(30d);
+        await noisy.Reason.Should().BeEqualTo(WebRouteReason.Pending);
+        policy.Choose(active, [active], Now);
         active.Route.History.JitterMs = 0;
         other.Route.History.JitterMs = 0;
         var pending = policy.Choose(active, [active, other], Now + 1);
@@ -190,5 +195,115 @@ public class WebRoutePoolTests
         {
             ResUI.Culture = previous;
         }
+    }
+
+    [Test]
+    public async Task Peak_ShouldConfirmLiveGainDespiteHighIncumbentJitter()
+    {
+        var policy = new WebRoutePolicy();
+        var active = new E2eResult(Route(1, 512), new(1015, 253));
+        var other = new E2eResult(Route(2, 334), new(489, 197));
+        active.Route.History.JitterMs = 90;
+        var diff = WebRouteComparison.Between(active, other);
+        await Math.Round(diff.LiveGain, 1).Should().BeEqualTo(150d);
+        var decision = policy.Choose(active, [active, other], Now);
+        await (decision.Margin!.RequiredMs <= 80).Should().BeTrue();
+        await policy.Choose(active, [active, other], Now + 10).Selected.Should().BeEqualTo(other);
+        await WebSwitchMargin.For(new(), 900).RequiredMs.Should().BeEqualTo(80d);
+        await WebSwitchMargin.For(new(), 20).RequiredMs.Should().BeEqualTo(15d);
+        other.Route.History.JitterMs = 400;
+        await policy.Choose(active, [active, other], Now + 20).Reason.Should().BeEqualTo(WebRouteReason.Best);
+    }
+
+    [Test]
+    public async Task LiveSettings_ShouldRejectInvalidValuesAndResetPendingWins()
+    {
+        var policy = new WebRoutePolicy();
+        var active = new E2eResult(Route(1, 200), new(200, 200));
+        var other = new E2eResult(Route(2, 165), new(165, 165));
+        await policy.Choose(active, [active, other], Now).Reason.Should().BeEqualTo(WebRouteReason.Pending);
+        var settings = WebRouteSettings.FortyMs;
+        var saved = new SpeedTestItem { E2eRouting = settings };
+        await JsonSerializer.Deserialize<SpeedTestItem>(JsonSerializer.Serialize(saved))!.E2eRouting.Should().BeEqualTo(settings);
+        await (settings with { MaximumMs = 39 }).IsValid.Should().BeFalse();
+        await (settings with { TimeoutSeconds = 0 }).IsValid.Should().BeFalse();
+        policy.Configure(settings);
+        await policy.AwaitingConfirmation.Should().BeFalse();
+        await policy.Choose(active, [active, other], Now + 10).Reason.Should().BeEqualTo(WebRouteReason.BelowMargin);
+    }
+
+    [Test]
+    public async Task SustainedDegradation_ShouldBypassHoldButStillRequireConfirmation()
+    {
+        var policy = new WebRoutePolicy();
+        var active = new E2eResult(Route(1, 280), new(280, 280));
+        var slow = active with { Timing = new(500, 500) };
+        var other = new E2eResult(Route(2, 350), new(350, 350));
+        policy.Switched(Now);
+        for (var i = 0; i < 3; i++)
+        {
+            policy.Choose(active, [active], Now + i);
+        }
+        await policy.Choose(slow, [slow, other], Now + 10).Reason.Should().BeEqualTo(WebRouteReason.Hold);
+        var pending = policy.Choose(slow, [slow, other], Now + 20);
+        await pending.Reason.Should().BeEqualTo(WebRouteReason.Pending);
+        await pending.Margin!.GainPercent.Should().BeEqualTo(7.5d);
+        await policy.Choose(slow, [slow, other], Now + 30).Reason.Should().BeEqualTo(WebRouteReason.Degraded);
+    }
+
+    [Test]
+    public async Task History_ShouldPenalizeSmallSamplesAndPrioritizeStaleRoutes()
+    {
+        var routes = Enumerable.Range(0, 30).Select(i => Route(i, 400 + i)).ToList();
+        var sparse = Route(31, 339);
+        sparse.History.Record(Now, 339, false);
+        var proven = Route(32, 341);
+        for (var i = 1; i < 14; i++)
+        {
+            proven.History.Record(Now, 341, false);
+        }
+        var stale = Route(33, 350);
+        stale.History.LastProbe -= 1801;
+        var unstable = Route(34, 100);
+        unstable.History.JitterMs = 140;
+        routes.AddRange([sparse, proven, stale, unstable]);
+        var pools = WebRoutePolicy.Pools(routes, routes[0], Now);
+        await pools.Rows.First().Name.Should().BeEqualTo(proven.Front.Remarks);
+        await pools.Count(WebPool.Stale).Should().BeEqualTo(1);
+        await pools.Count(WebPool.Unstable).Should().BeEqualTo(1);
+        await new WebRoutePolicy().Select(routes, Now, routes[0]).Contains(stale).Should().BeTrue();
+    }
+
+    [Test]
+    [Arguments(429)]
+    [Arguments(503)]
+    public async Task BusyTarget_ShouldNotRefreshHistoryOrPenalizeRoute(int status)
+    {
+        var active = Route(1, 200);
+        var backup = Route(2, 100);
+        var failed = Route(3);
+        var results = await E2eSpeedtestService.MeasureAsync([active, backup, failed], Now + 2000,
+            (r, _) => Task.FromResult(r == active ? new WebTiming(0, 0, status)
+                : r == failed ? new WebTiming(0, 0, TimedOut: true) : new WebTiming(100, 100)), default, active);
+        var decision = new WebRoutePolicy().Choose(results.Single(r => r.Route == active), results, Now + 2000);
+        await decision.Reason.Should().BeEqualTo(WebRouteReason.TargetBusy);
+        await active.History.Samples.Should().BeEqualTo(1);
+        await active.LastProbe.Should().BeEqualTo(Now);
+        await failed.RetryAt.Should().BeEqualTo(Now + 2900);
+    }
+
+    [Test]
+    public async Task PageComparison_ShouldResumeAnInterleavedPairWithinOneHour()
+    {
+        var page = new WebPageComparison();
+        var active = new E2eResult(Route(1, 200), new(200, 200));
+        var a = new E2eResult(Route(2, 200), new(200, 200));
+        var b = new E2eResult(Route(3, 200), new(200, 200));
+        page.Compare(active, a, 300, 200, Now);
+        page.Compare(active, b, 300, 200, Now + 900);
+        await page.FollowUp(active.Route, Now + 1800)!.Should().BeEqualTo(a.Route.History.RouteKey);
+        await page.Compare(active, a, 300, 200, Now + 1800).Samples.Should().BeEqualTo(2);
+        await page.Compare(active, a, 300, 200, Now + 2700).Switch.Should().BeTrue();
+        await page.Compare(active, b, 300, 200, Now + 4600).Samples.Should().BeEqualTo(1);
     }
 }

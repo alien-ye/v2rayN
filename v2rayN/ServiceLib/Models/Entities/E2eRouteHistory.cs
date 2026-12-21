@@ -17,7 +17,7 @@ public class E2eRouteHistory
     public double JitterMs { get; set; }
     public string Window { get; set; } = "[]";
 
-    public void Record(long now, double cost, bool slow)
+    public void Record(long now, double cost, bool slow, bool timedOut = false)
     {
         var success = cost > 0;
         Reliability = Samples == 0 ? (success ? 1 : 0) : (0.75 * Reliability) + (success ? 0.25 : 0);
@@ -39,7 +39,7 @@ public class E2eRouteHistory
         if (!success || slow)
         {
             // The second strike starts a 15-minute cooldown. The tenth hits the 48-hour cap.
-            Strikes = Math.Min(10, Strikes + 1);
+            Strikes = Math.Clamp(Strikes + 1, timedOut ? 2 : 1, 10);
             var minutes = Strikes < 2 ? 0 : Math.Min(48 * 60, 15 << (Strikes - 2));
             RetryAt = minutes == 0 ? 0 : now + (minutes * 60);
         }

@@ -162,6 +162,24 @@ public class CoreManager
         return RunProcess(CoreInfoManager.Instance.GetCoreInfo(core), fileName, true, false);
     }
 
+    public async Task<bool> ApplyE2eSettingsAsync(WebRouteSettings options)
+    {
+        if (!options.IsValid)
+        {
+            return false;
+        }
+        var settings = _config.SpeedTestItem;
+        var previous = settings.E2eRouting;
+        settings.E2eRouting = options;
+        if (await ConfigHandler.SaveConfig(_config) != 0)
+        {
+            settings.E2eRouting = previous;
+            return false;
+        }
+        _autoMonitor?.Apply(options);
+        return true;
+    }
+
     public async Task CoreStop()
     {
         if (_autoStop is { } stop)
@@ -372,7 +390,11 @@ public class CoreManager
             displayLog: displayLog,
             redirectInput: false,
             environmentVars: environmentVars,
-            updateFunc: _updateFunc
+            updateFunc: (notify, message) =>
+            {
+                _autoMonitor?.ObserveCoreLine(message);
+                return UpdateFunc(notify, message);
+            }
         );
 
         await procService.StartAsync();

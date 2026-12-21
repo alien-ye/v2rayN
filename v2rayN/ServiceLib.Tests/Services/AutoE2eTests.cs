@@ -145,6 +145,8 @@ public class AutoE2eTests
         await current.Route.History.JitterMs.Should().BeEqualTo(50d);
         var policy = new WebRoutePolicy();
         await policy.Choose(current, [current, candidate], Now).Selected.Should().BeEqualTo(current);
+        await policy.AwaitingConfirmation.Should().BeTrue();
+        await policy.Choose(current, [current], Now + 10).Selected.Should().BeEqualTo(current);
         await policy.AwaitingConfirmation.Should().BeFalse();
     }
 

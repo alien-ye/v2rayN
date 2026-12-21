@@ -7,6 +7,9 @@ public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eR
     public long RetryAt => Math.Max(History.RetryAt, Overall?.RetryAt ?? 0);
     public E2eRouteHistory Statistics => History.Samples > 0 ? History : Overall ?? History;
     public double Estimate => Statistics.Cost();
+    public double RankCost(WebRouteSettings settings) => !double.IsFinite(Estimate) ? double.PositiveInfinity
+        : Statistics.TypicalMs / Math.Max(0.2, Statistics.Reliability) + settings.JitterFactor * Statistics.JitterMs
+            + settings.SamplePenaltyMs / Math.Sqrt(Math.Max(1, Statistics.Samples));
     public long LastProbe => Math.Max(History.LastProbe, Overall?.LastProbe ?? 0);
 
     public static string Key(ProfileItem front, ProfileItem exit, ECoreType core, SpeedTestItem targets,
@@ -67,7 +70,7 @@ public static class E2eSpeedtestService
     public const int ProbeLimit = 9;
 
     public static async Task<List<E2eResult>> MeasureAsync(List<E2eRoute> selected, long now,
-        Func<E2eRoute, CancellationToken, Task<WebTiming>> probe, CancellationToken ct, E2eRoute? active = null)
+        Func<E2eRoute, CancellationToken, Task<WebTiming>> probe, CancellationToken ct, E2eRoute? active = null, double jitterWeight = 1)
     {
         var results = new E2eResult[selected.Count];
         var options = new ParallelOptions { MaxDegreeOfParallelism = active == null ? 1 : 2, CancellationToken = ct };
@@ -75,37 +78,37 @@ public static class E2eSpeedtestService
         {
             var route = selected[i];
             var timing = await probe(route, token);
-            if (route == active && !timing.Success)
+            if (route == active && !timing.Success && !timing.SoftFailure)
             {
                 // Confirm a failure on a fresh connection before interrupting a healthy route.
                 timing = await probe(route, token);
             }
-            results[i] = new E2eResult(route, timing);
+            results[i] = new E2eResult(route, timing) { JitterWeight = jitterWeight };
         });
 
         ct.ThrowIfCancellationRequested();
         var valid = results.Where(r => r.Timing.Success).OrderBy(r => r.Timing.Cost).ToList();
         // A shared outage should not demote the whole pool. Still rotate untested routes.
-        if (valid.Count == 0)
+        var reference = valid.Count == 0 ? 0 : valid[Math.Min(1, valid.Count - 1)].Timing.Cost;
+        foreach (var result in results)
         {
-            foreach (var result in results)
+            if (valid.Count == 0 || result.Timing.SoftFailure)
             {
-                result.Route.History.LastProbe = now;
-                // Count attempted routes across time windows without recording a strike.
+                // Cover new profiles once without refreshing stale scores on failed probes.
+                if (result.Route.History.Samples == 0)
+                {
+                    result.Route.History.LastProbe = now;
+                }
                 if (result.Route.Overall is { Samples: 0 } overall)
                 {
                     overall.LastProbe = now;
                 }
+                continue;
             }
-            return results.ToList();
-        }
-        var reference = valid[Math.Min(1, valid.Count - 1)].Timing.Cost;
-        foreach (var result in results)
-        {
             var cost = result.Timing.Cost;
             var slow = cost > Math.Max(reference * 1.65, reference + 60);
-            result.Route.History.Record(now, cost, slow);
-            result.Route.Overall?.Record(now, cost, false);
+            result.Route.History.Record(now, cost, slow, result.Timing.TimedOut);
+            result.Route.Overall?.Record(now, cost, false, result.Timing.TimedOut);
         }
         return results.OrderBy(r => r.Cost).ToList();
     }
@@ -257,6 +260,7 @@ public static class E2eSpeedtestService
             return default;
         }
         var empty = target.AbsolutePath.EndsWith("204", StringComparison.OrdinalIgnoreCase);
+        var status = 0;
         async Task<int> TimeRequest()
         {
             using var request = new HttpRequestMessage(empty ? HttpMethod.Get : HttpMethod.Head, target);
@@ -264,12 +268,14 @@ public static class E2eSpeedtestService
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode || (empty && response.StatusCode != HttpStatusCode.NoContent))
             {
+                status = (int)response.StatusCode;
                 return 0;
             }
             return (int)Math.Max(1, timer.ElapsedMilliseconds);
         }
 
         var first = await TimeRequest();
-        return first == 0 ? default : new WebTiming(first, await TimeRequest());
+        var repeat = first == 0 ? 0 : await TimeRequest();
+        return new WebTiming(first, repeat, status);
     }
 }

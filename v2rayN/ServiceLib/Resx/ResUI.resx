@@ -1930,7 +1930,7 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>E2E auto test and select</value>
   </data>
   <data name="E2eAutoHelp" xml:space="preserve">
-    <value>Automatically select a front for the fixed subscription exit. First cover untested routes in batches, then test up to 9 routes every 5 min. For close results, compare two 16 KiB Cloudflare loads at most every 15 min. See Messages.</value>
+    <value>Automatically select a front through the fixed exit. Probe up to 9 routes per batch. Close pairs can fetch 16 KiB each from Cloudflare every 15 minutes at most. Tune in E2E pools.</value>
   </data>
   <data name="E2eAutoInvalid" xml:space="preserve">
     <value>E2E needs a sing-box policy group with a unique, valid subscription exit, no extra previous proxy or full template, and at least one compatible front.</value>
@@ -1966,7 +1966,7 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>Explored {0}/{1} ({2:P1})</value>
   </data>
   <data name="E2ePools" xml:space="preserve">
-    <value>Active 1 · leaders {0} · reserve {1} · rotation {2} · recheck {3} · cooling {4} · untested {5}</value>
+    <value>Active 1 · Leaders {0} · Reserve {1} · Rotation {2} · Recheck {3} · Cooling {4} · Unseen {5} · Stale {6} · Unstable {7}</value>
   </data>
   <data name="E2ePlace" xml:space="preserve">
     <value>#{0} {1} ({2})</value>
@@ -2005,16 +2005,16 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>Both gains must meet the threshold</value>
   </data>
   <data name="E2eReasonPending" xml:space="preserve">
-    <value>First win. Waiting for confirmation.</value>
+    <value>Same candidate ahead {0}/{1}, awaiting confirmation</value>
   </data>
   <data name="E2eReasonConfirmed" xml:space="preserve">
-    <value>Same route cleared the threshold twice</value>
+    <value>Same candidate ahead {0} times in a row</value>
   </data>
   <data name="E2eReasonFailover" xml:space="preserve">
     <value>Active route failed twice. Alternative verified.</value>
   </data>
   <data name="E2eAdvantage" xml:space="preserve">
-    <value>Leader gain (adjusted / live) {0:0.0} / {1:0.0} ms · required {2:0.0} ms each (max of floor {3}, 15% {4:0.0}, jitter {5:0.0} ms)</value>
+    <value>Adjusted / live gains {0:0.0} / {1:0.0} ms · both need {2:0.0} ms (min {3}, {6}% gives {4:0.0}, max {5} ms)</value>
   </data>
   <data name="E2eKept" xml:space="preserve">
     <value>Kept</value>
@@ -2047,7 +2047,7 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>Filter by name or pool</value>
   </data>
   <data name="E2ePoolHelp" xml:space="preserve">
-    <value>Ranks use eligible routes and time-slot history, falling back to overall history. Lower estimates are better. The current route has its own slot. Retry is the earliest normal recheck time.</value>
+    <value>Lower scores are better. Ranking uses time-slot or overall history, jitter and sample count. Stale and unstable routes can requalify after a new probe.</value>
   </data>
   <data name="E2ePoolEmpty" xml:space="preserve">
     <value>Activate an automatic E2E group and wait for the first batch.</value>
@@ -2089,7 +2089,7 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>Front</value>
   </data>
   <data name="E2eColumnEstimate" xml:space="preserve">
-    <value>Est. (ms)</value>
+    <value>Score (ms)</value>
   </data>
   <data name="E2eColumnJitter" xml:space="preserve">
     <value>Jitter (ms)</value>
@@ -2105,5 +2105,92 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   </data>
   <data name="E2eColumnRetry" xml:space="preserve">
     <value>Cooldown ends</value>
+  </data>
+  <data name="E2ePoolStale" xml:space="preserve">
+    <value>Stale</value>
+  </data>
+  <data name="E2ePoolUnstable" xml:space="preserve">
+    <value>Unstable</value>
+  </data>
+  <data name="E2eReasonTargetBusy" xml:space="preserve">
+    <value>HTTP {0} on active probe, keep route and history</value>
+  </data>
+  <data name="E2eReasonDegraded" xml:space="preserve">
+    <value>Repeated slowdown, replacement confirmed</value>
+  </data>
+  <data name="E2eFastPath" xml:space="preserve">
+    <value>Slowdown confirmed, hold waived and relative margin halved</value>
+  </data>
+  <data name="E2eProbeErrors" xml:space="preserve">
+    <value>Probe limit {0}s · final timeouts {1} · HTTP 503 × {2} · 429 × {3}</value>
+  </data>
+  <data name="E2eTuning" xml:space="preserve">
+    <value>Live settings for automatic E2E routing</value>
+  </data>
+  <data name="E2eDefaults" xml:space="preserve">
+    <value>Load defaults</value>
+  </data>
+  <data name="E2eForty" xml:space="preserve">
+    <value>Set margin to 40 ms</value>
+  </data>
+  <data name="E2eApply" xml:space="preserve">
+    <value>Save and apply</value>
+  </data>
+  <data name="E2eApplied" xml:space="preserve">
+    <value>Saved. Changes take effect on the next round.</value>
+  </data>
+  <data name="E2eInvalidSettings" xml:space="preserve">
+    <value>Check the ranges and ensure the minimum does not exceed the maximum.</value>
+  </data>
+  <data name="E2eNoPreview" xml:space="preserve">
+    <value>Waiting for a successful pair to preview the normal threshold.</value>
+  </data>
+  <data name="E2ePreview" xml:space="preserve">
+    <value>Last alternative vs active · adjusted / live gains {0:0.0} / {1:0.0} ms · normal margin {2:0.0} ms · {3} (before holds and confirmation)</value>
+  </data>
+  <data name="E2ePass" xml:space="preserve">
+    <value>Pass</value>
+  </data>
+  <data name="E2eMiss" xml:space="preserve">
+    <value>Below margin</value>
+  </data>
+  <data name="E2eMinimumMs" xml:space="preserve">
+    <value>Min ms (1–1000)</value>
+  </data>
+  <data name="E2eMaximumMs" xml:space="preserve">
+    <value>Max ms (1–1000)</value>
+  </data>
+  <data name="E2eGainPercent" xml:space="preserve">
+    <value>Gain % (0–50)</value>
+  </data>
+  <data name="E2eJitterFactor" xml:space="preserve">
+    <value>Jitter weight (0–5)</value>
+  </data>
+  <data name="E2eHoldMinutes" xml:space="preserve">
+    <value>Hold min (0–120)</value>
+  </data>
+  <data name="E2eRequiredWins" xml:space="preserve">
+    <value>Wins (2–5)</value>
+  </data>
+  <data name="E2eConfirmSeconds" xml:space="preserve">
+    <value>Confirm sec (3–120)</value>
+  </data>
+  <data name="E2eIntervalMinutes" xml:space="preserve">
+    <value>Interval min (1–60)</value>
+  </data>
+  <data name="E2eTimeoutSeconds" xml:space="preserve">
+    <value>Timeout sec (2–10)</value>
+  </data>
+  <data name="E2eDegradedPercent" xml:space="preserve">
+    <value>Slowdown % (20–200)</value>
+  </data>
+  <data name="E2eSamplePenaltyMs" xml:space="preserve">
+    <value>Sample ms (0–200)</value>
+  </data>
+  <data name="E2eReserveJitterMs" xml:space="preserve">
+    <value>Jitter cap ms (10–500)</value>
+  </data>
+  <data name="E2eStaleMinutes" xml:space="preserve">
+    <value>Stale min (5–180)</value>
   </data>
 </root>

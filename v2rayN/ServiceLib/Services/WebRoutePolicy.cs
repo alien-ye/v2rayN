@@ -2,23 +2,28 @@ namespace ServiceLib.Services;
 
 // Time per request for a short page burst: a new connection followed by four
 // lightweight requests. Only the first and one follow-up are actually sent.
-public readonly record struct WebTiming(int FirstMs, int RepeatMs)
+public readonly record struct WebTiming(int FirstMs, int RepeatMs, int HttpStatus = 0, bool TimedOut = false)
 {
-    public bool Success => FirstMs > 0 && RepeatMs > 0;
+    public bool SoftFailure => HttpStatus is 429 or 503;
+    public bool Success => FirstMs > 0 && RepeatMs > 0 && !TimedOut && HttpStatus == 0;
     public double Cost => Success ? (0.2 * FirstMs) + (0.8 * RepeatMs) : 0;
 }
 
 public record E2eResult(E2eRoute Route, WebTiming Timing)
 {
-    public double Cost => Timing.Success
-        ? (0.5 * Timing.Cost) + (0.5 * Route.History.Cost())
+    public double JitterWeight { get; init; } = 1;
+    public double BaseMs => Timing.Success
+        ? (Timing.Cost + Route.History.TypicalMs / Math.Max(0.2, Route.History.Reliability)) / 2
         : double.PositiveInfinity;
+    public double Cost => BaseMs + JitterWeight * Route.History.JitterMs;
 }
 
 public enum WebRouteReason
 {
     Building,
     AllFailed,
+    TargetBusy,
+    Degraded,
     OnlySuccess,
     Best,
     Hold,
@@ -28,38 +33,121 @@ public enum WebRouteReason
     Failover
 }
 
-public record WebSwitchMargin(double RelativeMs, double JitterMs)
+public record WebSwitchMargin(int MinimumMs, int MaximumMs, double GainPercent, double RelativeMs)
 {
-    public const int MinimumMs = 12;
-    public double RequiredMs => Math.Max(MinimumMs, Math.Max(RelativeMs, JitterMs));
+    public static WebSwitchMargin For(WebRouteSettings settings, double currentMs, bool degraded = false)
+    {
+        var percent = settings.GainPercent * (degraded ? 0.5 : 1);
+        return new(settings.MinimumMs, settings.MaximumMs, percent, currentMs * percent / 100);
+    }
+
+    public double RequiredMs => Math.Clamp(RelativeMs, MinimumMs, MaximumMs);
+}
+
+public record WebRouteComparison(double CurrentMs, double CurrentJitter, double OtherJitter, double BaseGain, double LiveGain)
+{
+    public static WebRouteComparison Between(E2eResult current, E2eResult other) =>
+        new(current.BaseMs, current.Route.History.JitterMs, other.Route.History.JitterMs,
+            current.BaseMs - other.BaseMs, current.Timing.Cost - other.Timing.Cost);
+
+    public double AdjustedGain(double weight) => BaseGain + weight * (CurrentJitter - OtherJitter);
+
+    public bool Clears(WebSwitchMargin margin, double weight) =>
+        AdjustedGain(weight) >= margin.RequiredMs && LiveGain >= margin.RequiredMs;
 }
 
 public record WebRouteDecision(E2eResult Current, E2eResult Selected, List<E2eResult> Ranked,
-    WebRouteReason Reason, WebSwitchMargin? Margin = null, long HoldSeconds = 0);
+    WebRouteReason Reason, WebSwitchMargin? Margin = null, long HoldSeconds = 0,
+    int Wins = 0, int RequiredWins = 0, bool Fast = false);
 
 public sealed class WebRoutePolicy
 {
     private const int LeaderLimit = 2;
     private const int ReserveLimit = 12;
-    private const int HoldSeconds = 900;
+    private WebRouteSettings _settings = new();
+    private int _wins;
+    private readonly Queue<double> _baseline = new();
+    private string? _baselineRoute;
+    private int _degradedRounds;
+    private int HoldSeconds => _settings.HoldMinutes * 60;
     private string? _challenger;
     private string? _incumbent;
     private long _pendingSince;
     private long _lastSwitch;
 
+    public void Configure(WebRouteSettings settings)
+    {
+        if (_settings == settings)
+        {
+            return;
+        }
+        _settings = WebRouteSettings.Validated(settings);
+        _degradedRounds = 0;
+        // A pending win cannot count towards a newly configured threshold.
+        _challenger = null;
+        _wins = 0;
+    }
+
+    private bool TrackDegradation(E2eResult current)
+    {
+        var key = current.Route.Overall?.RouteKey ?? current.Route.History.RouteKey;
+        if (_baselineRoute != key)
+        {
+            _baselineRoute = key;
+            _baseline.Clear();
+            _degradedRounds = 0;
+        }
+        if (!current.Timing.Success)
+        {
+            _degradedRounds = 0;
+            return false;
+        }
+        var cost = current.Timing.Cost;
+        if (_baseline.Count >= 3)
+        {
+            var ordered = _baseline.Order().ToArray();
+            var typical = ordered[ordered.Length / 2];
+            if (cost > typical * (1 + _settings.DegradedPercent / 100d))
+            {
+                // Freeze the healthy reference during a short burst of congestion.
+                _degradedRounds++;
+                if (_degradedRounds <= 5)
+                {
+                    return _degradedRounds >= 2;
+                }
+                _baseline.Clear();
+            }
+        }
+        _degradedRounds = 0;
+        _baseline.Enqueue(cost);
+        if (_baseline.Count > 5)
+        {
+            _baseline.Dequeue();
+        }
+        return false;
+    }
+
     public bool Holding(long now) => _lastSwitch > 0 && now - _lastSwitch < HoldSeconds;
 
     public bool AwaitingConfirmation => _challenger != null;
 
-    private static IEnumerable<E2eRoute> RankedAlternatives(IEnumerable<E2eRoute> routes, E2eRoute? active) =>
-        routes.Where(r => r != active && r.RetryAt == 0 && r.Statistics.Strikes == 0 && double.IsFinite(r.Estimate))
-            .OrderBy(r => r.Estimate);
+    private static bool Eligible(E2eRoute route) => route.RetryAt == 0 && route.Statistics.Strikes == 0
+        && double.IsFinite(route.Estimate);
+
+    private static bool Fresh(E2eRoute route, long now, WebRouteSettings settings) =>
+        now - route.Statistics.LastProbe <= settings.StaleMinutes * 60;
+
+    private static IEnumerable<E2eRoute> RankedAlternatives(IEnumerable<E2eRoute> routes, E2eRoute? active,
+        long now, WebRouteSettings settings) =>
+        routes.Where(r => r != active && Eligible(r) && Fresh(r, now, settings)
+            && r.Statistics.JitterMs <= settings.ReserveJitterMs).OrderBy(r => r.RankCost(settings));
 
     // Rebuild after every batch. The live route has a separate slot and never
     // consumes one of the two leader slots, even when it ranks first overall.
-    public static WebRoutePools Pools(List<E2eRoute> routes, E2eRoute active, long now)
+    public static WebRoutePools Pools(List<E2eRoute> routes, E2eRoute active, long now, WebRouteSettings? options = null)
     {
-        var ranks = RankedAlternatives(routes, null).Select((route, index) => (route, rank: index + 1))
+        var settings = options ?? new WebRouteSettings();
+        var ranks = RankedAlternatives(routes, null, now, settings).Select((route, index) => (route, rank: index + 1))
             .ToDictionary(item => item.route, item => item.rank);
         var activeRank = ranks.GetValueOrDefault(active);
         WebPool Kind(E2eRoute route, int rank)
@@ -76,6 +164,14 @@ public sealed class WebRoutePolicy
             {
                 return WebPool.Unseen;
             }
+            if (Eligible(route) && !Fresh(route, now, settings))
+            {
+                return WebPool.Stale;
+            }
+            if (Eligible(route) && route.Statistics.JitterMs > settings.ReserveJitterMs)
+            {
+                return WebPool.Unstable;
+            }
             if (rank == 0)
             {
                 return WebPool.Recheck;
@@ -87,7 +183,7 @@ public sealed class WebRoutePolicy
         var rows = routes.Select(route =>
         {
             var rank = ranks.GetValueOrDefault(route);
-            return new WebPoolRow(route.Front.Remarks.Replace('\r', ' ').Replace('\n', ' '), Kind(route, rank), rank, route.Estimate,
+            return new WebPoolRow(route.Front.Remarks.Replace('\r', ' ').Replace('\n', ' '), Kind(route, rank), rank, route.RankCost(settings),
                 route.Statistics.JitterMs, route.Statistics.Reliability, route.Statistics.Samples,
                 route.LastProbe, route.RetryAt);
         }).OrderBy(r => r.Rank == 0 ? int.MaxValue : r.Rank).ThenBy(r => r.Kind).ThenBy(r => r.RetryAt).ToList();
@@ -105,11 +201,11 @@ public sealed class WebRoutePolicy
         return (scale / (scale + route.Estimate)) + bonus;
     }
 
-    public List<E2eRoute> Select(IEnumerable<E2eRoute> candidates, long now, E2eRoute? active = null, bool rescue = false)
+    public List<E2eRoute> Select(IEnumerable<E2eRoute> candidates, long now, E2eRoute? active = null, bool rescue = false, string? followUp = null)
     {
         var routes = candidates.DistinctBy(r => r.History.RouteKey).ToList();
         var ready = routes.Where(r => r.RetryAt == 0 && r != active).ToList();
-        var ranked = RankedAlternatives(routes, active).Take(LeaderLimit + ReserveLimit).ToList();
+        var ranked = RankedAlternatives(routes, active, now, _settings).Take(LeaderLimit + ReserveLimit).ToList();
         var leaders = ranked.Take(LeaderLimit);
         var reserve = ranked.Skip(LeaderLimit).OrderBy(r => r.LastProbe);
         var due = routes.Where(r => r.RetryAt > 0 && r.RetryAt <= now && r != active)
@@ -163,7 +259,13 @@ public sealed class WebRoutePolicy
                 .OrderBy(r => r.History.LastProbe).ThenBy(r => r.Estimate), 1);
         }
         Add(leaders, LeaderLimit);
-        Add(reserve, 1);
+        var stale = ready.Where(r => Eligible(r) && !Fresh(r, now, _settings))
+            .OrderBy(r => r.RankCost(_settings)).Take(ReserveLimit).OrderBy(r => r.Statistics.LastProbe);
+        Add(stale.Concat(reserve), 1);
+        if (followUp != null)
+        {
+            Add(ready.Where(r => r.History.RouteKey == followUp && Eligible(r)), 1);
+        }
         if (active != null && ranked.Count > 0)
         {
             var scale = ranked[0].Estimate;
@@ -187,8 +289,13 @@ public sealed class WebRoutePolicy
     {
         var ranked = results.Where(r => r.Timing.Success).OrderBy(r => r.Cost).ToList();
         var best = ranked.FirstOrDefault();
+        var degraded = TrackDegradation(current);
         var pending = _challenger;
         _challenger = null;
+        if (current.Timing.SoftFailure)
+        {
+            return new(current, current, ranked, WebRouteReason.TargetBusy);
+        }
         if (best == null)
         {
             return new(current, current, ranked, WebRouteReason.AllFailed);
@@ -207,26 +314,29 @@ public sealed class WebRoutePolicy
             return new(current, best, ranked, WebRouteReason.Failover);
         }
 
-        var noise = current.Route.History.JitterMs + best.Route.History.JitterMs;
-        var margin = new WebSwitchMargin(0.15 * current.Cost, 1.5 * noise);
-        if (Holding(now))
+        var comparison = WebRouteComparison.Between(current, best);
+        var margin = WebSwitchMargin.For(_settings, comparison.CurrentMs, degraded);
+        if (Holding(now) && !degraded)
         {
             return new(current, current, ranked, WebRouteReason.Hold, margin, HoldSeconds - (now - _lastSwitch));
         }
-        if (current.Cost - best.Cost < margin.RequiredMs || current.Timing.Cost - best.Timing.Cost < margin.RequiredMs)
+        if (!comparison.Clears(margin, current.JitterWeight))
         {
-            return new(current, current, ranked, WebRouteReason.BelowMargin, margin);
+            return new(current, current, ranked, WebRouteReason.BelowMargin, margin, Fast: degraded);
         }
 
-        if (pending == best.Route.History.RouteKey && _incumbent == current.Route.History.RouteKey
-            && now - _pendingSince <= 600)
+        var consecutive = pending == best.Route.History.RouteKey && _incumbent == current.Route.History.RouteKey
+            && now - _pendingSince <= 600;
+        _wins = consecutive ? _wins + 1 : 1;
+        var required = degraded ? 2 : _settings.RequiredWins;
+        if (_wins >= required)
         {
-            return new(current, best, ranked, WebRouteReason.Confirmed, margin);
+            return new(current, best, ranked, degraded ? WebRouteReason.Degraded : WebRouteReason.Confirmed, margin, Wins: _wins, RequiredWins: required, Fast: degraded);
         }
         _incumbent = current.Route.History.RouteKey;
         _challenger = best.Route.History.RouteKey;
         _pendingSince = now;
-        return new(current, current, ranked, WebRouteReason.Pending, margin);
+        return new(current, current, ranked, WebRouteReason.Pending, margin, Wins: _wins, RequiredWins: required, Fast: degraded);
     }
 
     public void Switched(long now)

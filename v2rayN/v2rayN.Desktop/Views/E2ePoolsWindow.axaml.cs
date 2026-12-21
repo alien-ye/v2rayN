@@ -9,6 +9,7 @@ public partial class E2ePoolsWindow : Window
     public E2ePoolsWindow()
     {
         InitializeComponent();
+        InitializeTuning();
         Title = AutoE2ePlan.Text("PoolTitle");
         txtFilter.PlaceholderText = AutoE2ePlan.Text("PoolFilter");
         txtHelp.Text = AutoE2ePlan.Text("PoolHelp");
@@ -39,6 +40,7 @@ public partial class E2ePoolsWindow : Window
         txtSummary.Text = _snapshot?.Summary ?? "";
         var active = _snapshot?.Rows.FirstOrDefault(r => r.Kind == WebPool.Active);
         txtDetail.Text = active == null ? "" : $"{AutoE2ePlan.Text("PoolActive")} · {active.Name}";
+        Preview();
         FilterRows();
     }
 

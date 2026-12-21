@@ -35,19 +35,21 @@ public static class WebRouteLog
         if (ranked.Count > 0)
         {
             var ranking = Place(0) + " · " + (ranked.Count > 1 ? Place(1) : Text("NoSecond"));
-            lines.Add(Text("Ranking", ranked.IndexOf(selected) + 1, ranking));
+            lines.Add(selected.Timing.Success ? Text("Ranking", ranked.IndexOf(selected) + 1, ranking) : ranking);
         }
 
         var reason = decision.Reason switch
         {
+            WebRouteReason.TargetBusy => Text("ReasonTargetBusy", current.Timing.HttpStatus),
+            WebRouteReason.Degraded => Text("ReasonDegraded"),
             WebRouteReason.Building => Text("ReasonBuilding"),
             WebRouteReason.Hold => Text("ReasonHold", decision.HoldSeconds),
             WebRouteReason.AllFailed => Text("ReasonAllFailed"),
             WebRouteReason.OnlySuccess => Text("ReasonOnlySuccess"),
             WebRouteReason.Best => Text("ReasonBest"),
             WebRouteReason.BelowMargin => Text("ReasonBelowMargin"),
-            WebRouteReason.Pending => Text("ReasonPending"),
-            WebRouteReason.Confirmed => Text("ReasonConfirmed"),
+            WebRouteReason.Pending => Text("ReasonPending", decision.Wins, decision.RequiredWins),
+            WebRouteReason.Confirmed => Text("ReasonConfirmed", decision.Wins),
             WebRouteReason.Failover => Text("ReasonFailover"),
             _ => throw new ArgumentOutOfRangeException(nameof(decision))
         };
@@ -56,7 +58,11 @@ public static class WebRouteLog
             var best = ranked[0];
             reason += " · " + Text("Advantage", current.Cost - best.Cost,
                 current.Timing.Cost - best.Timing.Cost, margin.RequiredMs,
-                WebSwitchMargin.MinimumMs, margin.RelativeMs, margin.JitterMs);
+                margin.MinimumMs, margin.RelativeMs, margin.MaximumMs, margin.GainPercent);
+            if (decision.Fast)
+            {
+                reason += " · " + Text("FastPath");
+            }
         }
         if (page != null)
         {

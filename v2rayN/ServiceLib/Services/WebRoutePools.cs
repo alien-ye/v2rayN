@@ -1,6 +1,6 @@
 namespace ServiceLib.Services;
 
-public enum WebPool { Active, Leader, Reserve, Rotation, Recheck, Cooling, Unseen }
+public enum WebPool { Active, Leader, Reserve, Rotation, Recheck, Cooling, Unseen, Stale, Unstable }
 
 // Keep only display data. Never retain credentials or live profile references in the UI.
 public record WebPoolRow(string Name, WebPool Kind, int Rank, double Estimate, double JitterMs,
@@ -20,12 +20,14 @@ public record WebPoolRow(string Name, WebPool Kind, int Rank, double Estimate, d
 
 public record WebRoutePools(IReadOnlyList<WebPoolRow> Rows, long Updated)
 {
+    public WebRouteComparison? Comparison { get; init; }
     public int Total => Rows.Count;
     public string Title => AutoE2ePlan.Text(Explored < Total ? "BuildingTitle" : "ReadyTitle");
     public int Explored => Rows.Count(r => r.LastProbe > 0);
     public int Count(WebPool kind) => Rows.Count(r => r.Kind == kind);
     public string Summary => string.Format(AutoE2ePlan.Text("Pools"), Count(WebPool.Leader),
-        Count(WebPool.Reserve), Count(WebPool.Rotation), Count(WebPool.Recheck), Count(WebPool.Cooling), Count(WebPool.Unseen));
+        Count(WebPool.Reserve), Count(WebPool.Rotation), Count(WebPool.Recheck), Count(WebPool.Cooling), Count(WebPool.Unseen),
+        Count(WebPool.Stale), Count(WebPool.Unstable));
     public string Progress => string.Format(AutoE2ePlan.Text("Progress"), Explored, Total,
         Total == 0 ? 0 : (double)Explored / Total);
 }

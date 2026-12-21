@@ -156,6 +156,7 @@ public class TunModeItem
 [Serializable]
 public class SpeedTestItem
 {
+    public WebRouteSettings E2eRouting { get; set; } = new();
     public int SpeedTestTimeout { get; set; }
     public string SpeedTestUrl { get; set; }
     public string SpeedPingTestUrl { get; set; }

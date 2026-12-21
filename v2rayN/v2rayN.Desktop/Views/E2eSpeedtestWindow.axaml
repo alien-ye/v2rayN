@@ -20,8 +20,8 @@
             <DataGrid.Columns>
                 <DataGridTextColumn Width="*" Binding="{Binding Front}" Header="{x:Static resx:ResUI.LvPrevProfile}" />
                 <DataGridTextColumn Width="100" Binding="{Binding Core}" Header="Core" />
-                <DataGridTextColumn Width="125" Binding="{Binding Delay}" Header="{x:Static resx:ResUI.LvTestDelay}" />
-                <DataGridTextColumn Width="140" Binding="{Binding Speed}" Header="{x:Static resx:ResUI.LvTestSpeed}" />
+                <DataGridTextColumn Width="125" Binding="{Binding First}" Header="{x:Static vms:E2eSpeedtestViewModel.FirstHeader}" />
+                <DataGridTextColumn Width="140" Binding="{Binding Repeat}" Header="{x:Static vms:E2eSpeedtestViewModel.RepeatHeader}" />
             </DataGrid.Columns>
         </DataGrid>
         <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">

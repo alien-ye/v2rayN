@@ -2,6 +2,11 @@ namespace ServiceLib.Services;
 
 public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eRouteHistory History)
 {
+    public E2eRouteHistory? Overall { get; init; }
+    // Connectivity failures carry across time slots. Congestion stays local to its slot.
+    public long RetryAt => Math.Max(History.RetryAt, Overall?.RetryAt ?? 0);
+    public double Estimate => History.Samples > 0 ? History.Cost() : Overall?.Cost() ?? double.PositiveInfinity;
+
     public static string Key(ProfileItem front, ProfileItem exit, ECoreType core, SpeedTestItem targets)
     {
         // Never store endpoints, credentials or test URLs in the history table.
@@ -10,8 +15,7 @@ public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eR
             front,
             exit,
             core,
-            targets.SpeedPingTestUrl,
-            targets.SpeedTestUrl
+            targets.SpeedPingTestUrl
         });
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
@@ -55,62 +59,47 @@ public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eR
         && !node.IsComplex() && node.IsValid() && NodeValidator.Validate(node, core).Success;
 }
 
-public record E2eResult(E2eRoute Route, int Delay, double? Download);
-
 public static class E2eSpeedtestService
 {
     public const int ProbeLimit = 9;
-    public const int DownloadLimit = 2;
-    public const int SampleBytes = 4 * 1024 * 1024;
 
-    public static List<E2eRoute> Select(IEnumerable<E2eRoute> candidates, long now)
+    public static async Task<List<E2eResult>> MeasureAsync(List<E2eRoute> selected, long now,
+        Func<E2eRoute, CancellationToken, Task<WebTiming>> probe, CancellationToken ct, E2eRoute? active = null)
     {
-        var eligible = candidates.DistinctBy(r => r.History.RouteKey)
-            .Where(r => r.History.Failures < 2 || now - r.History.LastProbe >= 600).ToList();
-        var best = eligible.Where(r => r.History.Score(now) > 0)
-            .OrderByDescending(r => r.History.Score(now)).Take(3);
-        return best.Concat(eligible.OrderBy(r => r.History.LastProbe))
-            .DistinctBy(r => r.History.RouteKey).Take(ProbeLimit).ToList();
-    }
-
-    public static async Task<List<E2eResult>> MeasureAsync(IEnumerable<E2eRoute> candidates, long now,
-        Func<E2eRoute, bool, CancellationToken, Task<double>> probe, CancellationToken ct,
-        E2eRoute? active = null, bool sampleSpeed = true)
-    {
-        var results = new List<E2eResult>();
-        var selected = Select(candidates, now);
-        if (active != null)
+        var results = new E2eResult[selected.Count];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = active == null ? 1 : 2, CancellationToken = ct };
+        await Parallel.ForEachAsync(Enumerable.Range(0, selected.Count), options, async (i, token) =>
         {
-            selected.Remove(active);
-            selected.Insert(0, active);
-        }
-        foreach (var route in selected.Take(ProbeLimit))
-        {
-            ct.ThrowIfCancellationRequested();
-            var delay = await probe(route, false, ct);
-            results.Add(new E2eResult(route, (int)delay, null));
-        }
-
-        // Confirm the incumbent and sample one challenger with the oldest bandwidth data.
-        var healthy = results.Where(r => r.Delay > 0).ToList();
-        var best = healthy.OrderByDescending(r => r.Route == active)
-            .ThenByDescending(r => r.Route.History.Score(now)).ThenBy(r => r.Delay).Take(1);
-        var explore = healthy.OrderBy(r => r.Route.History.LastDownload).ThenBy(r => r.Delay);
-        var downloads = sampleSpeed || (active != null && results[0].Delay <= 0) ? DownloadLimit : 0;
-        foreach (var result in best.Concat(explore).Distinct().Take(downloads))
-        {
-            ct.ThrowIfCancellationRequested();
-            var speed = await probe(result.Route, true, ct);
-            results[results.IndexOf(result)] = result with { Download = speed };
-        }
+            var route = selected[i];
+            var timing = await probe(route, token);
+            if (route == active && !timing.Success)
+            {
+                // Confirm a failure on a fresh connection before interrupting a healthy route.
+                timing = await probe(route, token);
+            }
+            results[i] = new E2eResult(route, timing);
+        });
 
         ct.ThrowIfCancellationRequested();
+        var valid = results.Where(r => r.Timing.Success).OrderBy(r => r.Timing.Cost).ToList();
+        // A shared outage should not demote the whole pool. Still rotate untested routes.
+        if (valid.Count == 0)
+        {
+            foreach (var result in results)
+            {
+                result.Route.History.LastProbe = now;
+            }
+            return results.ToList();
+        }
+        var reference = valid[Math.Min(1, valid.Count - 1)].Timing.Cost;
         foreach (var result in results)
         {
-            result.Route.History.Record(now, result.Delay, result.Download);
+            var cost = result.Timing.Cost;
+            var slow = cost > Math.Max(reference * 1.65, reference + 60);
+            result.Route.History.Record(now, cost, slow);
+            result.Route.Overall?.Record(now, cost, false);
         }
-        return results.OrderByDescending(r => r.Download > 0)
-            .ThenByDescending(r => r.Route.History.Score(now)).ToList();
+        return results.OrderBy(r => r.Cost).ToList();
     }
 
     public static async Task<List<E2eResult>> RunAsync(List<string> frontIds, string exitId,
@@ -124,25 +113,28 @@ public static class E2eSpeedtestService
             return [];
         }
 
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var now = DateTimeOffset.Now;
         var routes = await LoadRoutesAsync(await app.GetProfileItemsOrderedByIndexIds(frontIds), exit,
             config.SpeedTestItem, null, now, ct);
-        var results = await MeasureAsync(routes, now, async (route, download, token) =>
+        var seconds = now.ToUnixTimeSeconds();
+        var selected = new WebRoutePolicy().Select(routes, seconds);
+        var results = await MeasureAsync(selected, seconds, async (route, token) =>
         {
-            var label = download ? ResUI.LvTestSpeed : ResUI.LvTestDelay;
-            progress($"{label} · {route.Front.Remarks} → {exit.Remarks}");
-            return await ProbeAsync(route, config, download, token);
+            progress($"{route.Front.Remarks} → {exit.Remarks}");
+            return await ProbeAsync(route, config, token);
         }, ct);
         await SaveAsync(results);
         return results;
     }
 
+    public static string PeriodKey(string key, DateTimeOffset local) => $"{key}:{local.Hour / 3}";
+
     internal static async Task<List<E2eRoute>> LoadRoutesAsync(List<ProfileItem> fronts, ProfileItem exit,
-        SpeedTestItem settings, ECoreType? forcedCore, long now, CancellationToken ct)
+        SpeedTestItem settings, ECoreType? forcedCore, DateTimeOffset local, CancellationToken ct)
     {
         var db = SQLiteHelper.Instance;
-        var cutoff = now - (30 * 86400);
-        await db.ExecuteAsync($"delete from E2eRouteHistory where LastProbe < {cutoff}");
+        var cutoff = local.AddDays(-30).ToUnixTimeSeconds();
+        await db.ExecuteAsync($"delete from E2eWebHistory where LastProbe < {cutoff}");
         var candidates = new Dictionary<string, (ProfileItem Front, ECoreType Core)>();
         foreach (var front in fronts)
         {
@@ -157,19 +149,19 @@ public static class E2eSpeedtestService
         }
 
         var routes = new List<E2eRoute>();
-        foreach (var chunk in candidates.Keys.Chunk(Global.SqliteMaxBatchSize))
+        foreach (var chunk in candidates.Keys.Chunk(Global.SqliteMaxBatchSize / 2))
         {
             ct.ThrowIfCancellationRequested();
-            var keys = chunk.ToList();
+            var keys = chunk.Concat(chunk.Select(k => PeriodKey(k, local))).ToList();
             var history = (await db.TableAsync<E2eRouteHistory>().Where(h => keys.Contains(h.RouteKey))
                 .ToListAsync()).ToDictionary(h => h.RouteKey);
-            foreach (var key in keys)
+            E2eRouteHistory Lookup(string key) => history.GetValueOrDefault(key) ?? new() { RouteKey = key };
+            foreach (var key in chunk)
             {
                 var (front, core) = candidates[key];
-                routes.Add(new E2eRoute(front, exit, core, history.GetValueOrDefault(key) ?? new() { RouteKey = key }));
+                routes.Add(new E2eRoute(front, exit, core, Lookup(PeriodKey(key, local))) { Overall = Lookup(key) });
             }
         }
-
         return routes;
     }
 
@@ -178,15 +170,19 @@ public static class E2eSpeedtestService
         foreach (var result in results)
         {
             await SQLiteHelper.Instance.ReplaceAsync(result.Route.History);
+            if (result.Route.Overall is { } overall && overall.LastProbe == result.Route.History.LastProbe)
+            {
+                await SQLiteHelper.Instance.ReplaceAsync(overall);
+            }
         }
     }
 
-    private static async Task<double> ProbeAsync(E2eRoute route, Config config, bool download, CancellationToken ct)
+    private static async Task<WebTiming> ProbeAsync(E2eRoute route, Config config, CancellationToken ct)
     {
         var context = route.CreateContext(config);
         if (context == null)
         {
-            return 0;
+            return default;
         }
 
         var fileName = string.Format(Global.CoreSpeedtestConfigFileName, Utils.GetGuid(false));
@@ -197,20 +193,20 @@ public static class E2eSpeedtestService
             var generated = await CoreConfigHandler.GenerateClientSpeedtestConfig(config, context, item, path);
             if (generated.Success != true)
             {
-                return 0;
+                return default;
             }
 
             using var process = await CoreManager.Instance.RunSpeedtestCoreAsync(route.Core, fileName);
             if (process == null)
             {
-                return 0;
+                return default;
             }
             try
             {
                 await Task.Delay(500, ct);
                 if (process.HasExited)
                 {
-                    return 0;
+                    return default;
                 }
                 using var client = new HttpClient(new SocketsHttpHandler
                 {
@@ -219,12 +215,10 @@ public static class E2eSpeedtestService
                     MaxResponseDrainSize = 0,
                     AllowAutoRedirect = false
                 });
-                var settings = config.SpeedTestItem;
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(download ? TimeSpan.FromSeconds(settings.SpeedTestTimeout) : Global.LocalFetch);
-                var url = download ? settings.SpeedTestUrl : settings.SpeedPingTestUrl;
-                var value = await MeasureHttpAsync(client, url, download, timeout.Token);
-                return process.HasExited ? 0 : value;
+                timeout.CancelAfter(Global.LocalFetch);
+                var value = await MeasureHttpAsync(client, config.SpeedTestItem.SpeedPingTestUrl, timeout.Token);
+                return process.HasExited ? default : value;
             }
             finally
             {
@@ -237,7 +231,7 @@ public static class E2eSpeedtestService
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
         {
-            return 0;
+            return default;
         }
         finally
         {
@@ -245,30 +239,26 @@ public static class E2eSpeedtestService
         }
     }
 
-    public static async Task<double> MeasureHttpAsync(HttpClient client, string url, bool download, CancellationToken ct,
-        int byteLimit = SampleBytes)
+    public static async Task<WebTiming> MeasureHttpAsync(HttpClient client, string url, CancellationToken ct)
     {
-        var timer = Stopwatch.StartNew();
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-        if (!download)
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var target) || target.Scheme is not ("http" or "https"))
         {
-            return Math.Max(1, timer.ElapsedMilliseconds);
+            return default;
+        }
+        var empty = target.AbsolutePath.EndsWith("204", StringComparison.OrdinalIgnoreCase);
+        async Task<int> TimeRequest()
+        {
+            using var request = new HttpRequestMessage(empty ? HttpMethod.Get : HttpMethod.Head, target);
+            var timer = Stopwatch.StartNew();
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode || (empty && response.StatusCode != HttpStatusCode.NoContent))
+            {
+                return 0;
+            }
+            return (int)Math.Max(1, timer.ElapsedMilliseconds);
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        var buffer = new byte[64 * 1024];
-        var total = 0;
-        while (total < byteLimit)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, byteLimit - total)), ct);
-            if (read == 0)
-            {
-                break;
-            }
-            total += read;
-        }
-        // Include connection setup. Tiny error documents are not bandwidth samples.
-        return total < buffer.Length ? 0 : total / 1_000_000d / timer.Elapsed.TotalSeconds;
+        var first = await TimeRequest();
+        return first == 0 ? default : new WebTiming(first, await TimeRequest());
     }
 }

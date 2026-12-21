@@ -1907,22 +1907,22 @@
     <value>开始测速</value>
   </data>
   <data name="E2eHint" xml:space="preserve">
-    <value>已选 {0} 个前置候选。每轮最多测 {1} 条双跳链路的延迟，其中 {2} 条各读取最多 {3} MiB。忽略订阅中的前置和落地设置，横线表示本轮未测下载，不会切换当前代理。</value>
+    <value>已选 {0} 个前置。每轮最多测 {1} 条双跳链路，只用延迟测试地址。忽略订阅中的前置和落地设置，保持当前代理不变。</value>
   </data>
   <data name="E2eEmpty" xml:space="preserve">
-    <value>没有可测链路。请检查前置和落地配置及内核兼容性，或等待 10 分钟冷却期结束。</value>
+    <value>没有可测链路。请检查前置和落地配置及内核兼容性，或等待冷却结束。</value>
   </data>
   <data name="E2eBest" xml:space="preserve">
     <value>本轮推荐 · {0}</value>
   </data>
-  <data name="E2eNoSpeed" xml:space="preserve">
-    <value>本轮下载均未成功，请检查内核及测速地址。</value>
+  <data name="E2eNoResponse" xml:space="preserve">
+    <value>没有链路完成两次请求，请检查内核和延迟测试地址。</value>
   </data>
   <data name="E2eAuto" xml:space="preserve">
     <value>E2E 自动测速与选路</value>
   </data>
   <data name="E2eAutoHelp" xml:space="preserve">
-    <value>沿用本组订阅的固定落地。每 5 分钟探测最多 9 条链路，每 15 分钟或故障时最多采样 2 条，每条 1 MiB。结果见信息栏。</value>
+    <value>沿用订阅的固定落地，自动选择前置。每 5 分钟探测最多 9 条。接近时每 15 分钟最多比较两条链路加载 Cloudflare 16 KiB 资源的耗时。结果见信息栏。</value>
   </data>
   <data name="E2eAutoInvalid" xml:space="preserve">
     <value>E2E 需要 sing-box 策略组、订阅中唯一有效的落地、至少一个兼容的前置。请勿额外配置前置或完整配置模板。</value>
@@ -1934,6 +1934,18 @@
     <value>E2E · 已切换</value>
   </data>
   <data name="E2eAutoFailed" xml:space="preserve">
-    <value>E2E · 自动测速失败，5 分钟后重试。</value>
+    <value>E2E · 本轮探测失败，稍后自动重试。</value>
+  </data>
+  <data name="E2eFirst" xml:space="preserve">
+    <value>首次 (ms)</value>
+  </data>
+  <data name="E2eRepeat" xml:space="preserve">
+    <value>后续 (ms)</value>
+  </data>
+  <data name="E2eCooling" xml:space="preserve">
+    <value>冷却中</value>
+  </data>
+  <data name="E2eBeforeVsCandidate" xml:space="preserve">
+    <value>切换前线路 / 候选</value>
   </data>
 </root>

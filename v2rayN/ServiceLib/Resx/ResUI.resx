@@ -1915,22 +1915,22 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>Test routes</value>
   </data>
   <data name="E2eHint" xml:space="preserve">
-    <value>{0} selected profiles as front proxies. Each run tests up to {1} two-hop routes and reads up to {3} MiB on each of {2} routes. Subscription chains are ignored. A dash means download skipped. Your active route stays unchanged.</value>
+    <value>{0} fronts selected. Test up to {1} two-hop routes using only the HTTP latency URL. Subscription chains are ignored. Your active route stays unchanged.</value>
   </data>
   <data name="E2eEmpty" xml:space="preserve">
-    <value>No eligible routes. Check both profiles and core compatibility, or retry after the 10-minute cooldown.</value>
+    <value>No eligible routes. Check both profiles and core compatibility or wait for cooldown to expire.</value>
   </data>
   <data name="E2eBest" xml:space="preserve">
     <value>Recommended this round · {0}</value>
   </data>
-  <data name="E2eNoSpeed" xml:space="preserve">
-    <value>No successful download. Check the core and test URLs.</value>
+  <data name="E2eNoResponse" xml:space="preserve">
+    <value>No route completed both requests. Check the core and HTTP latency URL.</value>
   </data>
   <data name="E2eAuto" xml:space="preserve">
     <value>E2E auto test and select</value>
   </data>
   <data name="E2eAutoHelp" xml:space="preserve">
-    <value>Use the subscription’s fixed exit. Probe up to 9 routes every 5 min and sample up to two 1 MiB downloads every 15 min or on failure. Check Messages for results.</value>
+    <value>Automatically select a front for the fixed subscription exit. Test up to 9 routes every 5 min. For close results, compare two 16 KiB Cloudflare loads at most every 15 min. See Messages.</value>
   </data>
   <data name="E2eAutoInvalid" xml:space="preserve">
     <value>E2E needs a sing-box policy group with a unique, valid subscription exit, no extra previous proxy or full template, and at least one compatible front.</value>
@@ -1942,6 +1942,18 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>E2E · Switched</value>
   </data>
   <data name="E2eAutoFailed" xml:space="preserve">
-    <value>E2E · Automatic test failed. Retrying in 5 minutes.</value>
+    <value>E2E · Automatic test failed. Will retry automatically.</value>
+  </data>
+  <data name="E2eFirst" xml:space="preserve">
+    <value>First (ms)</value>
+  </data>
+  <data name="E2eRepeat" xml:space="preserve">
+    <value>Repeat (ms)</value>
+  </data>
+  <data name="E2eCooling" xml:space="preserve">
+    <value>Cooling down</value>
+  </data>
+  <data name="E2eBeforeVsCandidate" xml:space="preserve">
+    <value>Incumbent / candidate</value>
   </data>
 </root>

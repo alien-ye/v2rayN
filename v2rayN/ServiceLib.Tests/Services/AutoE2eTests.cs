@@ -97,44 +97,144 @@ public class AutoE2eTests
         await (await AutoE2ePlan.ResolveAsync(context)).Should().BeNull();
     }
 
-    private static E2eResult Sample(string id, int delay, double? mbps)
+    private static E2eRoute Route(string id) => new(Node(id), Node("exit"), Core, new() { RouteKey = id });
+
+    private static E2eResult Sample(string id, int ms)
     {
-        var history = new E2eRouteHistory { RouteKey = id };
-        history.Record(Now, delay, mbps);
-        return new E2eResult(new E2eRoute(Node(id), Node("exit"), Core, history), delay, mbps);
+        var route = Route(id);
+        var timing = new WebTiming(ms, ms);
+        route.History.Record(Now, timing.Cost, false);
+        return new E2eResult(route, timing);
     }
 
     [Test]
-    public async Task Choice_ShouldAvoidFlappingAndFailOverOnlyToVerifiedAlternatives()
+    public async Task Selection_ShouldConfirmSignificantGainTwiceAndKeepMinimumHold()
     {
-        var current = Sample("current", 200, 5);
-        var similar = Sample("similar", 195, 5.2);
-        var fast = Sample("fast", 60, 20);
-        var failed = Sample("failed", 0, null);
-        var skipped = Sample("skipped", 20, null);
-
-        await AutoE2eService.Choose(current, [current, similar], Now, 0).Should().BeEqualTo(current);
-        await AutoE2eService.Choose(current, [current, fast], Now, Now - 30).Should().BeEqualTo(current);
-        await AutoE2eService.Choose(current, [current, fast], Now, Now - 600).Should().BeEqualTo(fast);
-        await AutoE2eService.Choose(failed, [failed, fast], Now, Now - 30).Should().BeEqualTo(fast);
-        await AutoE2eService.Choose(failed, [failed, skipped], Now, 0).Should().BeEqualTo(failed);
+        var current = Sample("current", 200);
+        var similar = Sample("similar", 199);
+        var fast = Sample("fast", 80);
+        var policy = new WebRoutePolicy();
+        for (var i = 0; i < 4; i++)
+        {
+            await policy.Choose(current, [current, similar], Now + i).Should().BeEqualTo(current);
+        }
+        await policy.AwaitingConfirmation.Should().BeFalse();
+        await policy.Choose(current, [current, fast], Now + 10).Should().BeEqualTo(current);
+        var confirmation = policy.Select([current.Route, similar.Route, fast.Route], Now + 20, current.Route);
+        await confirmation.Count.Should().BeEqualTo(2);
+        await confirmation.Contains(fast.Route).Should().BeTrue();
+        await policy.Choose(current, [current, fast], Now + 20).Should().BeEqualTo(fast);
+        policy.Switched(Now + 20);
+        var faster = Sample("faster", 30);
+        await policy.Choose(fast, [fast, faster], Now + 500).Should().BeEqualTo(fast);
+        await policy.AwaitingConfirmation.Should().BeFalse();
+        await policy.Choose(fast, [fast, faster], Now + 930).Should().BeEqualTo(fast);
+        await policy.AwaitingConfirmation.Should().BeTrue();
     }
 
     [Test]
-    [Arguments(false, false, 0)]
-    [Arguments(true, false, 2)]
-    [Arguments(false, true, 2)]
-    public async Task Rounds_ShouldAlwaysCheckActiveAndBoundDownloads(bool sample, bool outage, int expected)
+    public async Task JitterAndOutliers_ShouldNotTriggerSwitches()
     {
-        var routes = Enumerable.Range(1, 200).Select(i => Sample(i.ToString(), 50, null).Route).ToList();
-        var current = routes.Last();
-        current.History.Failures = 3;
-        var results = await E2eSpeedtestService.MeasureAsync(routes, Now,
-            (route, download, _) => Task.FromResult(route == current && outage ? 0d : download ? 10d : 50d),
-            default, current, sample);
+        var current = Sample("current", 200);
+        var candidate = Sample("candidate", 150);
+        foreach (var time in new[] { 100, 250, 200, 5000 })
+        {
+            current.Route.History.Record(Now, time, false);
+        }
+        await current.Route.History.TypicalMs.Should().BeEqualTo(200d);
+        await current.Route.History.JitterMs.Should().BeEqualTo(50d);
+        var policy = new WebRoutePolicy();
+        await policy.Choose(current, [current, candidate], Now).Should().BeEqualTo(current);
+        await policy.AwaitingConfirmation.Should().BeFalse();
+    }
 
-        await results.Count.Should().BeEqualTo(9);
-        await results.Count(r => r.Route == current).Should().BeEqualTo(1);
-        await results.Count(r => r.Download.HasValue).Should().BeEqualTo(expected);
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task ActiveFailure_ShouldRetryBypassHoldAndAvoidLearningOutages(bool recovered, bool outage)
+    {
+        var current = Route("current");
+        var backup = Route("backup");
+        var attempts = 0;
+        var policy = new WebRoutePolicy();
+        policy.Switched(Now - 10);
+        var results = await E2eSpeedtestService.MeasureAsync([current, backup], Now, (route, _) =>
+        {
+            var success = route == current ? ++attempts == 2 && recovered : !outage;
+            return Task.FromResult(success ? new WebTiming(500, 100) : default);
+        }, default, current);
+        var previous = results.Single(r => r.Route == current);
+        var chosen = policy.Choose(previous, results, Now);
+        await attempts.Should().BeEqualTo(2);
+        await chosen.Route.Should().BeEqualTo(recovered || outage ? current : backup);
+        await current.History.Strikes.Should().BeEqualTo(recovered || outage ? 0 : 1);
+        await backup.History.Samples.Should().BeEqualTo(outage ? 0 : 1);
+    }
+
+    [Test]
+    public async Task SlowRoutes_ShouldBackOffAndRecoverWithoutBlockingActive()
+    {
+        var policy = new WebRoutePolicy();
+        var slow = Route("slow");
+        var routes = new List<E2eRoute> { Route("leader"), Route("backup"), slow };
+        foreach (var now in new[] { Now - 300, Now })
+        {
+            await E2eSpeedtestService.MeasureAsync(routes, now,
+                (r, _) => Task.FromResult(r == slow ? new WebTiming(2000, 500) : new WebTiming(500, 100)), default);
+        }
+        await policy.Select(routes, Now + 899).Contains(slow).Should().BeFalse();
+        await policy.Select(routes, Now + 899, slow).Contains(slow).Should().BeTrue();
+        await policy.Select(routes, Now + 900).Contains(slow).Should().BeTrue();
+        await policy.Select(routes, Now + 1, routes[0], rescue: true).Contains(slow).Should().BeTrue();
+        slow.History.Record(Now + 900, 0, false);
+        await slow.RetryAt.Should().BeEqualTo(Now + 2700);
+        slow.History.Record(Now + 2700, 100, false);
+        await slow.RetryAt.Should().BeEqualTo(0L);
+        await slow.History.Strikes.Should().BeEqualTo(0);
+    }
+
+    [Test]
+    public async Task CloseRoutes_ShouldBudgetSmallComparisonsAndRequireThreeConsistentWins()
+    {
+        var page = new WebPageComparison();
+        var current = Sample("current", 100);
+        var similar = Sample("similar", 99);
+        var slow = Sample("slow", 500);
+        var routes = new[] { current, similar, slow };
+        await page.Candidate(current, routes, Now).Should().BeNull();
+        foreach (var r in routes)
+        {
+            r.Route.History.Record(Now, r.Timing.Cost, false);
+        }
+        await page.Candidate(current, [current, slow], Now).Should().BeNull();
+        await page.Candidate(current, routes, Now)!.Should().BeEqualTo(similar);
+        await page.Candidate(current, routes, Now + 899).Should().BeNull();
+        await page.Candidate(current, routes, Now + 900)!.Should().BeEqualTo(similar);
+        await page.PreferCandidate(current, similar, 0, 80, Now).Should().BeFalse();
+        await page.PreferCandidate(current, similar, 100, 99, Now + 900).Should().BeFalse();
+        await page.PreferCandidate(current, similar, 100, 99, Now + 1800).Should().BeFalse();
+        await page.PreferCandidate(current, similar, 100, 99, Now + 2700).Should().BeFalse();
+        await page.PreferCandidate(current, similar, 300, 200, Now + 7200).Should().BeFalse();
+        await page.PreferCandidate(current, similar, 320, 220, Now + 8100).Should().BeFalse();
+        await page.PreferCandidate(current, similar, 310, 210, Now + 9000).Should().BeTrue();
+        await page.PreferCandidate(current, Sample("different", 98), 300, 200, Now + 9900).Should().BeFalse();
+    }
+
+    [Test]
+    public async Task TimeSlots_ShouldPreferLocalHistoryAndFallBackToOverall()
+    {
+        var peak = new DateTimeOffset(2026, 1, 1, 19, 0, 0, TimeSpan.FromHours(8));
+        string Key(DateTimeOffset time) => E2eSpeedtestService.PeriodKey("route", time);
+        await Key(peak).Should().BeEqualTo(Key(peak.AddDays(1).AddHours(1)));
+        await (Key(peak) != Key(peak.AddHours(-6))).Should().BeTrue();
+        var route = Route("a") with { Overall = new E2eRouteHistory { RouteKey = "overall" } };
+        route.Overall.Record(Now, 100, false);
+        await route.Estimate.Should().BeEqualTo(100d);
+        route.History.Record(Now, 450, false);
+        await route.Estimate.Should().BeEqualTo(450d);
+        route.Overall.Record(Now, 0, false);
+        route.Overall.Record(Now, 0, false);
+        await route.RetryAt.Should().BeEqualTo(Now + 900);
     }
 }

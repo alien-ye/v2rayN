@@ -64,48 +64,9 @@ public class E2eSpeedtestServiceTests
         await (Key() != original).Should().BeTrue();
         route.Exit.Port--;
         targets.SpeedTestUrl += "?new";
+        await Key().Should().BeEqualTo(original);
+        targets.SpeedPingTestUrl += "?new";
         await (Key() != original).Should().BeTrue();
-    }
-
-    [Test]
-    public async Task TwoHundredCandidates_ShouldBoundDownloadsAndRotate()
-    {
-        var routes = Enumerable.Range(1, 200).Select(i => Route(i)).ToList();
-        var downloads = 0;
-        var probes = 0;
-        var results = await E2eSpeedtestService.MeasureAsync(routes, Now, (route, download, _) =>
-        {
-            if (download)
-            {
-                downloads++;
-                return Task.FromResult(downloads * 10d);
-            }
-            probes++;
-            return Task.FromResult(probes == 1 ? 0d : 50d);
-        }, default);
-
-        await probes.Should().BeEqualTo(9);
-        await downloads.Should().BeEqualTo(2);
-        await results.First().Download!.Value.Should().BeEqualTo(20d);
-        await results.Single(r => r.Delay == 0).Download.HasValue.Should().BeFalse();
-        var next = E2eSpeedtestService.Select(routes, Now + 60);
-        await next.Contains(results.First().Route).Should().BeTrue();
-        await next.Count(r => r.History.LastProbe == 0).Should().BeEqualTo(6);
-    }
-
-    [Test]
-    public async Task FailureCooldown_ShouldExpireAndOldSpeedShouldLoseItsBoost()
-    {
-        var route = Route(1);
-        route.History.Record(Now - 5000, 40, 100);
-        route.History.Record(Now, 40, null);
-        var fresh = Route(2);
-        fresh.History.Record(Now, 40, 5);
-        await (route.History.Score(Now) < fresh.History.Score(Now)).Should().BeTrue();
-        route.History.Record(Now, 0, null);
-        route.History.Record(Now, 0, null);
-        await E2eSpeedtestService.Select([route], Now + 599).Count.Should().BeEqualTo(0);
-        await E2eSpeedtestService.Select([route], Now + 600).Count.Should().BeEqualTo(1);
     }
 
     [Test]
@@ -115,10 +76,10 @@ public class E2eSpeedtestServiceTests
         using var cts = new CancellationTokenSource();
         try
         {
-            await E2eSpeedtestService.MeasureAsync([route], Now, (_, _, _) =>
+            await E2eSpeedtestService.MeasureAsync([route], Now, (_, _) =>
             {
                 cts.Cancel();
-                return Task.FromResult(0d);
+                return Task.FromResult(default(WebTiming));
             }, cts.Token);
             throw new InvalidOperationException("Expected cancellation");
         }
@@ -128,45 +89,96 @@ public class E2eSpeedtestServiceTests
         }
     }
 
-    [Test]
-    public async Task FailedDownloads_ShouldNeverRecommendCachedSpeeds()
+    private class ResourceHandler(int delta) : HttpMessageHandler
     {
-        var route = Route(1);
-        route.History.Record(Now - 30, 25, 50);
-        var results = await E2eSpeedtestService.MeasureAsync([route], Now,
-            (_, download, _) => Task.FromResult(download ? 0d : 30d), default);
-        await results.Single().Download!.Value.Should().BeEqualTo(0d);
-        await route.History.Score(Now).Should().BeEqualTo(0d);
-        await route.History.SpeedMBps.Should().BeEqualTo(0d);
-    }
+        public List<int> Sizes { get; } = [];
 
-    private class Handler(Stream content) : HttpMessageHandler
-    {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(content) });
-    }
-
-    private class SampleStream(int length) : MemoryStream(new byte[length])
-    {
-        public long BytesRead { get; private set; }
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            var read = await base.ReadAsync(buffer, cancellationToken);
-            BytesRead += read;
-            return read;
+            var size = int.Parse(request.RequestUri!.Query.Split('=')[1]);
+            Sizes.Add(size);
+            var length = size == 1 ? size : size + delta;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(new byte[length])
+            });
         }
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task HttpProbe_ShouldLimitBodyReads(bool download)
+    [Arguments(0)]
+    [Arguments(-1)]
+    [Arguments(1)]
+    public async Task ResourceProbe_ShouldWarmUpAndRequireExactSmallBody(int delta)
     {
-        using var stream = new SampleStream(2 * E2eSpeedtestService.SampleBytes);
-        using var client = new HttpClient(new Handler(stream));
-        var measured = await E2eSpeedtestService.MeasureHttpAsync(client, "https://example.test", download, default);
-        await (measured > 0).Should().BeTrue();
-        await stream.BytesRead.Should().BeEqualTo(download ? (long)E2eSpeedtestService.SampleBytes : 0L);
+        var handler = new ResourceHandler(delta);
+        using var client = new HttpClient(handler);
+        var elapsed = await WebPageComparison.MeasureAsync(client, default);
+        await string.Join(",", handler.Sizes).Should().BeEqualTo("1,16384");
+        await (elapsed > 0).Should().BeEqualTo(delta == 0);
+    }
+
+    private class Handler(HttpStatusCode status) : HttpMessageHandler
+    {
+        public List<HttpMethod> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests.Add(request.Method);
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new ForbiddenContent() });
+        }
+    }
+
+    private class ForbiddenContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new InvalidOperationException("Must not read a body");
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Test]
+    [Arguments("generate_204", 204, "GET", true)]
+    [Arguments("generate_204", 200, "GET", false)]
+    [Arguments("ping", 200, "HEAD", true)]
+    [Arguments("ping", 302, "HEAD", false)]
+    [Arguments("ping", 503, "HEAD", false)]
+    public async Task HttpProbe_ShouldOnlyUseResponseHeaders(string path, int status, string method, bool success)
+    {
+        var handler = new Handler((HttpStatusCode)status);
+        using var client = new HttpClient(handler);
+        var timing = await E2eSpeedtestService.MeasureHttpAsync(client, $"https://example.test/{path}", default);
+        await timing.Success.Should().BeEqualTo(success);
+        await handler.Requests.Count.Should().BeEqualTo(success ? 2 : 1);
+        await handler.Requests.All(m => m.Method == method).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task LargePool_ShouldExploreDespiteMajorityFailuresAndKeepHealthyLeaders()
+    {
+        var routes = Enumerable.Range(1, 200).Select(i => Route(i)).ToList();
+        var policy = new WebRoutePolicy();
+        var current = routes.Last();
+        var dead = routes.Take(130).ToHashSet();
+        var bounded = true;
+        for (var i = 0; i < 100; i++)
+        {
+            var now = Now + (i * 300);
+            var selected = policy.Select(routes, now, current);
+            bounded &= selected.Count <= 9 && selected.Contains(current)
+                && selected.All(r => r.RetryAt <= now);
+            await E2eSpeedtestService.MeasureAsync(selected, now,
+                (r, _) => Task.FromResult(dead.Contains(r) ? default : new WebTiming(500, 100)), default, current);
+        }
+
+        await bounded.Should().BeTrue();
+        await routes.All(r => r.History.Samples > 0).Should().BeTrue();
+        await dead.All(r => r.History.Strikes >= 2).Should().BeTrue();
+        await (routes[130].History.Samples > routes[150].History.Samples).Should().BeTrue();
+        await (routes[140].History.Samples > 1).Should().BeTrue();
     }
 }

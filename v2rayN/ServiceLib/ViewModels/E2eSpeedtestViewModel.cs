@@ -1,6 +1,6 @@
 namespace ServiceLib.ViewModels;
 
-public record E2eRow(string Front, string Core, string Delay, string Speed);
+public record E2eRow(string Front, string Core, string First, string Repeat);
 
 public partial class E2eSpeedtestViewModel(List<string> frontIds) : MyReactiveObject
 {
@@ -12,8 +12,9 @@ public partial class E2eSpeedtestViewModel(List<string> frontIds) : MyReactiveOb
     public static string MenuTitle => Text("E2eMenu");
     public static string ChooseExit => Text("E2eExit");
     public static string Start => Text("E2eStart");
-    public string Hint => string.Format(Text("E2eHint"), frontIds.Count, E2eSpeedtestService.ProbeLimit,
-        E2eSpeedtestService.DownloadLimit, E2eSpeedtestService.SampleBytes / 1024 / 1024);
+    public static string FirstHeader => Text("E2eFirst");
+    public static string RepeatHeader => Text("E2eRepeat");
+    public string Hint => string.Format(Text("E2eHint"), frontIds.Count, E2eSpeedtestService.ProbeLimit);
 
     [Reactive]
     public partial bool Busy { get; set; }
@@ -59,16 +60,11 @@ public partial class E2eSpeedtestViewModel(List<string> frontIds) : MyReactiveOb
         {
             var results = await E2eSpeedtestService.RunAsync(frontIds, _exitId, msg => Status = msg, run.Token);
             Results = results.Select(r => new E2eRow(r.Route.Front.GetSummary(), r.Route.Core.ToString(),
-                r.Delay > 0 ? r.Delay.ToString() : ResUI.OperationFailed,
-                r.Download switch
-                {
-                    null => "—",
-                    > 0 => r.Download.Value.ToString("0.00"),
-                    _ => ResUI.OperationFailed
-                })).ToList();
+                r.Timing.FirstMs > 0 ? r.Timing.FirstMs.ToString() : ResUI.OperationFailed,
+                r.Timing.RepeatMs > 0 ? r.Timing.RepeatMs.ToString() : ResUI.OperationFailed)).ToList();
             Status = results.Count == 0 ? Text("E2eEmpty")
-                : results[0].Download > 0 ? string.Format(Text("E2eBest"), Results[0].Front)
-                : Text("E2eNoSpeed");
+                : results[0].Timing.Success ? string.Format(Text("E2eBest"), Results[0].Front)
+                : Text("E2eNoResponse");
         }
         catch (OperationCanceledException) when (run.IsCancellationRequested)
         {

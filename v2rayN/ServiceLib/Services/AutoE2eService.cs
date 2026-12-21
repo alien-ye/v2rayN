@@ -6,8 +6,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     private readonly string _selectorUrl = $"http://{Global.Loopback}:{apiPort}/proxies/{Global.ProxyTag}";
-    private long _lastSwitch;
-    private long _lastSample;
+    private readonly WebRoutePolicy _policy = new();
+    private readonly WebPageComparison _page = new();
+    private bool _unreachable;
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -31,6 +32,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                     // Retry while the controller is starting.
                 }
             }
+            var followUp = false;
             while (!ct.IsCancellationRequested)
             {
                 try
@@ -41,7 +43,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 {
                     report(AutoE2ePlan.Text("AutoFailed"));
                 }
-                await Task.Delay(Interval, ct);
+                // Allow at most one quick follow-up per regular round.
+                followUp = !followUp && (_policy.AwaitingConfirmation || _unreachable);
+                await Task.Delay(followUp ? TimeSpan.FromSeconds(_unreachable ? 30 : 10) : Interval, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -62,20 +66,34 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 
     public async Task RunRoundAsync(HttpClient api, CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var local = DateTimeOffset.Now;
+        var now = local.ToUnixTimeSeconds();
         var current = await ReadActiveAsync(api, ct);
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
-            ECoreType.sing_box, now, ct);
+            ECoreType.sing_box, local, ct);
         var active = routes.Single(r => plan.Tag(r.Front) == current);
-        var results = await E2eSpeedtestService.MeasureAsync(routes, now, ProbeAsync, ct, active,
-            now - _lastSample >= 900);
-        if (results.Any(r => r.Download.HasValue))
-        {
-            _lastSample = now;
-        }
+        var selected = _policy.Select(routes, now, active, _unreachable);
+        var results = await E2eSpeedtestService.MeasureAsync(selected, now, ProbeAsync, ct, active);
+        _unreachable = results.All(r => !r.Timing.Success);
         await E2eSpeedtestService.SaveAsync(results);
         var previous = results.Single(r => r.Route == active);
-        var next = Choose(previous, results, now, _lastSwitch);
+        var next = _policy.Choose(previous, results, now);
+        var detail = "";
+        if (next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
+            && _page.Candidate(previous, results, now) is { } other)
+        {
+            // Sequential requests avoid measuring competition on the shared exit.
+            var activeMs = await ViaRouteAsync(active, WebPageComparison.MeasureAsync, ct);
+            var otherMs = await ViaRouteAsync(other.Route, WebPageComparison.MeasureAsync, ct);
+            if (activeMs > 0 && otherMs > 0)
+            {
+                detail = $" · 16 KiB ({AutoE2ePlan.Text("BeforeVsCandidate")}) {activeMs} / {otherMs} ms";
+            }
+            if (_page.PreferCandidate(previous, other, activeMs, otherMs, now))
+            {
+                next = other;
+            }
+        }
         var changed = next != previous;
         if (changed)
         {
@@ -91,40 +109,27 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             {
                 throw new InvalidDataException();
             }
-            _lastSwitch = now;
+            _policy.Switched(now);
         }
 
         var label = AutoE2ePlan.Text(changed ? "AutoSwitch" : "AutoActive");
-        var delay = next.Delay > 0 ? $"{next.Delay} ms" : ResUI.OperationFailed;
-        var samples = results.Where(r => r.Download.HasValue).Select(r =>
-            $"{r.Route.Front.Remarks} {r.Download:0.00} MB/s");
-        report($"{label} · {next.Route.Front.Remarks} → {plan.Exit.Remarks} · {delay} · {results.Count}/{routes.Count}"
-            + (results.Any(r => r.Download.HasValue) ? $" · {string.Join(" / ", samples)}" : ""));
+        var time = next.Timing;
+        var responseTime = time.Success
+            ? $"{AutoE2ePlan.Text("First")} {time.FirstMs} / {AutoE2ePlan.Text("Repeat")} {time.RepeatMs}"
+            : ResUI.OperationFailed;
+        var cooling = routes.Count(r => r != next.Route && r.RetryAt > now);
+        report($"{label} · {next.Route.Front.Remarks} → {plan.Exit.Remarks} · {responseTime} · {results.Count}/{routes.Count}"
+            + $" · {AutoE2ePlan.Text("Cooling")} {cooling}{detail}");
     }
 
-    public static E2eResult Choose(E2eResult current, List<E2eResult> results, long now, long lastSwitch)
-    {
-        var best = results.Where(r => r.Delay > 0 && r.Download > 0)
-            .MaxBy(r => r.Route.History.Score(now));
-        if (best == null || best == current)
-        {
-            return current;
-        }
-        if (current.Delay <= 0 || current.Download <= 0)
-        {
-            return best;
-        }
-        if (now - lastSwitch < 600 || best.Route.History.Score(now) < current.Route.History.Score(now) + 5)
-        {
-            return current;
-        }
-        return best;
-    }
+    private Task<WebTiming> ProbeAsync(E2eRoute route, CancellationToken ct) =>
+        ViaRouteAsync(route, (client, token) => E2eSpeedtestService.MeasureHttpAsync(client, settings.SpeedPingTestUrl, token), ct);
 
-    private async Task<double> ProbeAsync(E2eRoute route, bool download, CancellationToken ct)
+    private async Task<T> ViaRouteAsync<T>(E2eRoute route, Func<HttpClient, CancellationToken, Task<T>> probe, CancellationToken ct)
+        where T : struct
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(download ? TimeSpan.FromSeconds(settings.SpeedTestTimeout) : Global.LocalFetch);
+        timeout.CancelAfter(Global.LocalFetch);
         using var client = new HttpClient(new SocketsHttpHandler
         {
             Proxy = new WebProxy($"socks5://{Global.Loopback}:{plan.Port}")
@@ -137,13 +142,12 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         });
         try
         {
-            var url = download ? settings.SpeedTestUrl : settings.SpeedPingTestUrl;
-            return await E2eSpeedtestService.MeasureHttpAsync(client, url, download, timeout.Token, 1024 * 1024);
+            return await probe(client, timeout.Token);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
             ex is HttpRequestException or IOException or OperationCanceledException)
         {
-            return 0;
+            return default;
         }
     }
 }

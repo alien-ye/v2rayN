@@ -116,19 +116,19 @@ public class AutoE2eTests
         var policy = new WebRoutePolicy();
         for (var i = 0; i < 4; i++)
         {
-            await policy.Choose(current, [current, similar], Now + i).Should().BeEqualTo(current);
+            await policy.Choose(current, [current, similar], Now + i).Selected.Should().BeEqualTo(current);
         }
         await policy.AwaitingConfirmation.Should().BeFalse();
-        await policy.Choose(current, [current, fast], Now + 10).Should().BeEqualTo(current);
+        await policy.Choose(current, [current, fast], Now + 10).Selected.Should().BeEqualTo(current);
         var confirmation = policy.Select([current.Route, similar.Route, fast.Route], Now + 20, current.Route);
         await confirmation.Count.Should().BeEqualTo(2);
         await confirmation.Contains(fast.Route).Should().BeTrue();
-        await policy.Choose(current, [current, fast], Now + 20).Should().BeEqualTo(fast);
+        await policy.Choose(current, [current, fast], Now + 20).Selected.Should().BeEqualTo(fast);
         policy.Switched(Now + 20);
         var faster = Sample("faster", 30);
-        await policy.Choose(fast, [fast, faster], Now + 500).Should().BeEqualTo(fast);
+        await policy.Choose(fast, [fast, faster], Now + 500).Selected.Should().BeEqualTo(fast);
         await policy.AwaitingConfirmation.Should().BeFalse();
-        await policy.Choose(fast, [fast, faster], Now + 930).Should().BeEqualTo(fast);
+        await policy.Choose(fast, [fast, faster], Now + 930).Selected.Should().BeEqualTo(fast);
         await policy.AwaitingConfirmation.Should().BeTrue();
     }
 
@@ -144,7 +144,7 @@ public class AutoE2eTests
         await current.Route.History.TypicalMs.Should().BeEqualTo(200d);
         await current.Route.History.JitterMs.Should().BeEqualTo(50d);
         var policy = new WebRoutePolicy();
-        await policy.Choose(current, [current, candidate], Now).Should().BeEqualTo(current);
+        await policy.Choose(current, [current, candidate], Now).Selected.Should().BeEqualTo(current);
         await policy.AwaitingConfirmation.Should().BeFalse();
     }
 
@@ -165,7 +165,7 @@ public class AutoE2eTests
             return Task.FromResult(success ? new WebTiming(500, 100) : default);
         }, default, current);
         var previous = results.Single(r => r.Route == current);
-        var chosen = policy.Choose(previous, results, Now);
+        var chosen = policy.Choose(previous, results, Now).Selected;
         await attempts.Should().BeEqualTo(2);
         await chosen.Route.Should().BeEqualTo(recovered || outage ? current : backup);
         await current.History.Strikes.Should().BeEqualTo(recovered || outage ? 0 : 1);
@@ -240,14 +240,14 @@ public class AutoE2eTests
         await page.Candidate(current, routes, Now)!.Should().BeEqualTo(similar);
         await page.Candidate(current, routes, Now + 899).Should().BeNull();
         await page.Candidate(current, routes, Now + 900)!.Should().BeEqualTo(similar);
-        await page.PreferCandidate(current, similar, 0, 80, Now).Should().BeFalse();
-        await page.PreferCandidate(current, similar, 100, 99, Now + 900).Should().BeFalse();
-        await page.PreferCandidate(current, similar, 100, 99, Now + 1800).Should().BeFalse();
-        await page.PreferCandidate(current, similar, 100, 99, Now + 2700).Should().BeFalse();
-        await page.PreferCandidate(current, similar, 300, 200, Now + 7200).Should().BeFalse();
-        await page.PreferCandidate(current, similar, 320, 220, Now + 8100).Should().BeFalse();
-        await page.PreferCandidate(current, similar, 310, 210, Now + 9000).Should().BeTrue();
-        await page.PreferCandidate(current, Sample("different", 98), 300, 200, Now + 9900).Should().BeFalse();
+        await page.Compare(current, similar, 0, 80, Now).Switch.Should().BeFalse();
+        await page.Compare(current, similar, 100, 99, Now + 900).Switch.Should().BeFalse();
+        await page.Compare(current, similar, 100, 99, Now + 1800).Switch.Should().BeFalse();
+        await page.Compare(current, similar, 100, 99, Now + 2700).Switch.Should().BeFalse();
+        await page.Compare(current, similar, 300, 200, Now + 7200).Switch.Should().BeFalse();
+        await page.Compare(current, similar, 320, 220, Now + 8100).Switch.Should().BeFalse();
+        await page.Compare(current, similar, 310, 210, Now + 9000).Switch.Should().BeTrue();
+        await page.Compare(current, Sample("different", 98), 300, 200, Now + 9900).Switch.Should().BeFalse();
     }
 
     [Test]

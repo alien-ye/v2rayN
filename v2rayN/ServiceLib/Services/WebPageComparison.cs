@@ -1,5 +1,12 @@
 namespace ServiceLib.Services;
 
+public enum WebPageVerdict { Failed, Collecting, Inconsistent, BelowMargin, Switch }
+
+public record WebPageResult(E2eResult Candidate, int CurrentMs, int CandidateMs, WebPageVerdict Verdict, int Samples)
+{
+    public bool Switch => Verdict == WebPageVerdict.Switch;
+}
+
 // Compare the completion time of a small resource only when response timings
 // alone cannot separate the two routes. Never use this endpoint for failover.
 public sealed class WebPageComparison
@@ -30,8 +37,9 @@ public sealed class WebPageComparison
         return other;
     }
 
-    public bool PreferCandidate(E2eResult current, E2eResult other, int activeMs, int otherMs, long now)
+    public WebPageResult Compare(E2eResult current, E2eResult other, int activeMs, int otherMs, long now)
     {
+        WebPageResult Result(WebPageVerdict verdict) => new(other, activeMs, otherMs, verdict, _samples.Count);
         var pair = (current.Route.History.RouteKey, other.Route.History.RouteKey);
         if (_pair != pair)
         {
@@ -40,16 +48,20 @@ public sealed class WebPageComparison
         }
         if (activeMs <= 0 || otherMs <= 0)
         {
-            return false;
+            return Result(WebPageVerdict.Failed);
         }
         _samples.Enqueue((activeMs, otherMs, now));
         while (_samples.Count > 3 || now - _samples.Peek().At > 3600)
         {
             _samples.Dequeue();
         }
-        if (_samples.Count < 3 || _samples.Any(s => s.Candidate >= s.Active))
+        if (_samples.Count < 3)
         {
-            return false;
+            return Result(WebPageVerdict.Collecting);
+        }
+        if (_samples.Any(s => s.Candidate >= s.Active))
+        {
+            return Result(WebPageVerdict.Inconsistent);
         }
 
         var active = _samples.Select(s => s.Active).Order().ToArray();
@@ -57,7 +69,8 @@ public sealed class WebPageComparison
         static int Jitter(int[] ms) => Math.Min(ms[1] - ms[0], ms[2] - ms[1]);
         var noise = 1.5 * (Jitter(active) + Jitter(candidate));
         var margin = Math.Max(12, Math.Max(0.15 * active[1], noise));
-        return active[1] - candidate[1] >= margin + Math.Max(0, other.Cost - current.Cost);
+        return Result(active[1] - candidate[1] >= margin + Math.Max(0, other.Cost - current.Cost)
+            ? WebPageVerdict.Switch : WebPageVerdict.BelowMargin);
     }
 
     public static async Task<int> MeasureAsync(HttpClient client, CancellationToken ct)

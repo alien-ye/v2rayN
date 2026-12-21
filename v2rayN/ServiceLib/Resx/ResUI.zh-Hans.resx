@@ -1922,7 +1922,7 @@
     <value>E2E 自动测速与选路</value>
   </data>
   <data name="E2eAutoHelp" xml:space="preserve">
-    <value>沿用订阅的固定落地，自动选择前置。每 5 分钟探测最多 9 条。接近时每 15 分钟最多比较两条链路加载 Cloudflare 16 KiB 资源的耗时。结果见信息栏。</value>
+    <value>沿用订阅的固定落地，自动选择前置。首次分批补测未测节点，此后常规每 5 分钟测最多 9 条。接近时每 15 分钟最多比较两条链路加载 Cloudflare 16 KiB 资源的耗时。结果见信息栏。</value>
   </data>
   <data name="E2eAutoInvalid" xml:space="preserve">
     <value>E2E 需要 sing-box 策略组、订阅中唯一有效的落地、至少一个兼容的前置。请勿额外配置前置或完整配置模板。</value>
@@ -1947,5 +1947,155 @@
   </data>
   <data name="E2eBeforeVsCandidate" xml:space="preserve">
     <value>切换前线路 / 候选</value>
+  </data>
+  <data name="E2ePerformance" xml:space="preserve">
+    <value>首次 {0} / 后续 {1} ms · 综合 {2:0.0} ms</value>
+  </data>
+  <data name="E2eCoverage" xml:space="preserve">
+    <value>本轮抽测 {0}/{1} · 成功 {2}</value>
+  </data>
+  <data name="E2eProgress" xml:space="preserve">
+    <value>累计探索 {0}/{1}（{2:P1}）</value>
+  </data>
+  <data name="E2ePools" xml:space="preserve">
+    <value>当前 1 · 最优池 {0} · 备用池 {1} · 轮换池 {2} · 待复测 {3} · 冷却池 {4} · 未测 {5}</value>
+  </data>
+  <data name="E2ePlace" xml:space="preserve">
+    <value>第 {0} 名 {1}（{2}）</value>
+  </data>
+  <data name="E2eNoSecond" xml:space="preserve">
+    <value>暂无第二名</value>
+  </data>
+  <data name="E2eRanking" xml:space="preserve">
+    <value>当前线路本轮第 {0} 名 · {1}</value>
+  </data>
+  <data name="E2eProvisional" xml:space="preserve">
+    <value>全组暂定排名 {0} · {1}</value>
+  </data>
+  <data name="E2eHistorical" xml:space="preserve">
+    <value>全组历史排名 {0} · {1}</value>
+  </data>
+  <data name="E2ePoolSecond" xml:space="preserve">
+    <value>第二名 {0} · 估计 {1} ms · 抖动 {2} ms</value>
+  </data>
+  <data name="E2eReasonBuilding" xml:space="preserve">
+    <value>建池中，覆盖全组后复测领先节点</value>
+  </data>
+  <data name="E2eReasonAllFailed" xml:space="preserve">
+    <value>本轮全部失败，没有已验证的备用线路</value>
+  </data>
+  <data name="E2eReasonOnlySuccess" xml:space="preserve">
+    <value>只有当前线路探测成功</value>
+  </data>
+  <data name="E2eReasonBest" xml:space="preserve">
+    <value>当前线路本轮排名第一</value>
+  </data>
+  <data name="E2eReasonHold" xml:space="preserve">
+    <value>切换保护期还剩 {0} 秒</value>
+  </data>
+  <data name="E2eReasonBelowMargin" xml:space="preserve">
+    <value>综合和即时优势未同时达标</value>
+  </data>
+  <data name="E2eReasonPending" xml:space="preserve">
+    <value>首次达标，等待复测确认</value>
+  </data>
+  <data name="E2eReasonConfirmed" xml:space="preserve">
+    <value>同一候选连续两次达标</value>
+  </data>
+  <data name="E2eReasonFailover" xml:space="preserve">
+    <value>原线路重试仍失败，备用线路已验证</value>
+  </data>
+  <data name="E2eAdvantage" xml:space="preserve">
+    <value>第一名领先（综合 / 即时）{0:0.0} / {1:0.0} ms · 两项各需 {2:0.0} ms（下限 {3}、15% 对应 {4:0.0}、抖动门槛 {5:0.0} ms，取最大值）</value>
+  </data>
+  <data name="E2eKept" xml:space="preserve">
+    <value>保持原因</value>
+  </data>
+  <data name="E2eSwitchedFrom" xml:space="preserve">
+    <value>切换原因（原线路 {0}）</value>
+  </data>
+  <data name="E2eManualChange" xml:space="preserve">
+    <value>E2E · 探测期间线路已被手动更改，取消本轮自动切换</value>
+  </data>
+  <data name="E2ePageFailed" xml:space="preserve">
+    <value>加测失败，忽略本次结果</value>
+  </data>
+  <data name="E2ePageCollecting" xml:space="preserve">
+    <value>有效对比 {0}/3</value>
+  </data>
+  <data name="E2ePageInconsistent" xml:space="preserve">
+    <value>未连续三次领先</value>
+  </data>
+  <data name="E2ePageBelowMargin" xml:space="preserve">
+    <value>加载时间的中位数优势不足</value>
+  </data>
+  <data name="E2ePageSwitch" xml:space="preserve">
+    <value>16 KiB 加载连续三次领先且中位数优势达标</value>
+  </data>
+  <data name="E2ePoolTitle" xml:space="preserve">
+    <value>E2E 节点池</value>
+  </data>
+  <data name="E2ePoolFilter" xml:space="preserve">
+    <value>按节点名或所属池筛选</value>
+  </data>
+  <data name="E2ePoolHelp" xml:space="preserve">
+    <value>按可用线路的时段历史排名，暂无时段数据时沿用总体历史。估计耗时越低越好，当前线路单独计数。冷却到期后排队复测。</value>
+  </data>
+  <data name="E2ePoolEmpty" xml:space="preserve">
+    <value>请启用 E2E 自动测速与选路策略组，等待首批结果。</value>
+  </data>
+  <data name="E2eBuildingTitle" xml:space="preserve">
+    <value>正在建池 · 暂定排名</value>
+  </data>
+  <data name="E2eReadyTitle" xml:space="preserve">
+    <value>动态节点池 · 历史排名</value>
+  </data>
+  <data name="E2ePoolActive" xml:space="preserve">
+    <value>当前线路</value>
+  </data>
+  <data name="E2ePoolLeader" xml:space="preserve">
+    <value>最优池</value>
+  </data>
+  <data name="E2ePoolReserve" xml:space="preserve">
+    <value>备用池</value>
+  </data>
+  <data name="E2ePoolRotation" xml:space="preserve">
+    <value>轮换池</value>
+  </data>
+  <data name="E2ePoolRecheck" xml:space="preserve">
+    <value>待复测</value>
+  </data>
+  <data name="E2ePoolCooling" xml:space="preserve">
+    <value>冷却池</value>
+  </data>
+  <data name="E2ePoolUnseen" xml:space="preserve">
+    <value>未测</value>
+  </data>
+  <data name="E2eColumnRank" xml:space="preserve">
+    <value>排名</value>
+  </data>
+  <data name="E2eColumnGroup" xml:space="preserve">
+    <value>所属池</value>
+  </data>
+  <data name="E2eColumnFront" xml:space="preserve">
+    <value>前置节点</value>
+  </data>
+  <data name="E2eColumnEstimate" xml:space="preserve">
+    <value>估计 (ms)</value>
+  </data>
+  <data name="E2eColumnJitter" xml:space="preserve">
+    <value>抖动 (ms)</value>
+  </data>
+  <data name="E2eColumnReliability" xml:space="preserve">
+    <value>成功率</value>
+  </data>
+  <data name="E2eColumnSamples" xml:space="preserve">
+    <value>样本数</value>
+  </data>
+  <data name="E2eColumnLast" xml:space="preserve">
+    <value>最近探测</value>
+  </data>
+  <data name="E2eColumnRetry" xml:space="preserve">
+    <value>冷却到期</value>
   </data>
 </root>

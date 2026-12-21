@@ -5,7 +5,9 @@ public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eR
     public E2eRouteHistory? Overall { get; init; }
     // Connectivity failures carry across time slots. Congestion stays local to its slot.
     public long RetryAt => Math.Max(History.RetryAt, Overall?.RetryAt ?? 0);
-    public double Estimate => History.Samples > 0 ? History.Cost() : Overall?.Cost() ?? double.PositiveInfinity;
+    public E2eRouteHistory Statistics => History.Samples > 0 ? History : Overall ?? History;
+    public double Estimate => Statistics.Cost();
+    public long LastProbe => Math.Max(History.LastProbe, Overall?.LastProbe ?? 0);
 
     public static string Key(ProfileItem front, ProfileItem exit, ECoreType core, SpeedTestItem targets,
         E2eProfileMap? map = null)
@@ -89,6 +91,11 @@ public static class E2eSpeedtestService
             foreach (var result in results)
             {
                 result.Route.History.LastProbe = now;
+                // Count attempted routes across time windows without recording a strike.
+                if (result.Route.Overall is { Samples: 0 } overall)
+                {
+                    overall.LastProbe = now;
+                }
             }
             return results.ToList();
         }

@@ -1930,7 +1930,7 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>E2E auto test and select</value>
   </data>
   <data name="E2eAutoHelp" xml:space="preserve">
-    <value>Automatically select a front for the fixed subscription exit. Test up to 9 routes every 5 min. For close results, compare two 16 KiB Cloudflare loads at most every 15 min. See Messages.</value>
+    <value>Automatically select a front for the fixed subscription exit. First cover untested routes in batches, then test up to 9 routes every 5 min. For close results, compare two 16 KiB Cloudflare loads at most every 15 min. See Messages.</value>
   </data>
   <data name="E2eAutoInvalid" xml:space="preserve">
     <value>E2E needs a sing-box policy group with a unique, valid subscription exit, no extra previous proxy or full template, and at least one compatible front.</value>
@@ -1955,5 +1955,155 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   </data>
   <data name="E2eBeforeVsCandidate" xml:space="preserve">
     <value>Incumbent / candidate</value>
+  </data>
+  <data name="E2ePerformance" xml:space="preserve">
+    <value>First {0} / repeat {1} ms · adjusted {2:0.0} ms</value>
+  </data>
+  <data name="E2eCoverage" xml:space="preserve">
+    <value>Tested {0}/{1} · succeeded {2}</value>
+  </data>
+  <data name="E2eProgress" xml:space="preserve">
+    <value>Explored {0}/{1} ({2:P1})</value>
+  </data>
+  <data name="E2ePools" xml:space="preserve">
+    <value>Active 1 · leaders {0} · reserve {1} · rotation {2} · recheck {3} · cooling {4} · untested {5}</value>
+  </data>
+  <data name="E2ePlace" xml:space="preserve">
+    <value>#{0} {1} ({2})</value>
+  </data>
+  <data name="E2eNoSecond" xml:space="preserve">
+    <value>No runner-up</value>
+  </data>
+  <data name="E2eRanking" xml:space="preserve">
+    <value>Selected rank this round #{0} · {1}</value>
+  </data>
+  <data name="E2eProvisional" xml:space="preserve">
+    <value>Provisional group rank {0} · {1}</value>
+  </data>
+  <data name="E2eHistorical" xml:space="preserve">
+    <value>Group rank by history {0} · {1}</value>
+  </data>
+  <data name="E2ePoolSecond" xml:space="preserve">
+    <value>Runner-up {0} · estimate {1} ms · jitter {2} ms</value>
+  </data>
+  <data name="E2eReasonBuilding" xml:space="preserve">
+    <value>Building the baseline. Validate leaders after coverage.</value>
+  </data>
+  <data name="E2eReasonAllFailed" xml:space="preserve">
+    <value>All probes failed. No verified alternative.</value>
+  </data>
+  <data name="E2eReasonOnlySuccess" xml:space="preserve">
+    <value>Only the active route succeeded</value>
+  </data>
+  <data name="E2eReasonBest" xml:space="preserve">
+    <value>The active route ranks first this round</value>
+  </data>
+  <data name="E2eReasonHold" xml:space="preserve">
+    <value>Minimum hold in effect, {0} s remaining</value>
+  </data>
+  <data name="E2eReasonBelowMargin" xml:space="preserve">
+    <value>Both gains must meet the threshold</value>
+  </data>
+  <data name="E2eReasonPending" xml:space="preserve">
+    <value>First win. Waiting for confirmation.</value>
+  </data>
+  <data name="E2eReasonConfirmed" xml:space="preserve">
+    <value>Same route cleared the threshold twice</value>
+  </data>
+  <data name="E2eReasonFailover" xml:space="preserve">
+    <value>Active route failed twice. Alternative verified.</value>
+  </data>
+  <data name="E2eAdvantage" xml:space="preserve">
+    <value>Leader gain (adjusted / live) {0:0.0} / {1:0.0} ms · required {2:0.0} ms each (max of floor {3}, 15% {4:0.0}, jitter {5:0.0} ms)</value>
+  </data>
+  <data name="E2eKept" xml:space="preserve">
+    <value>Kept</value>
+  </data>
+  <data name="E2eSwitchedFrom" xml:space="preserve">
+    <value>Switched from {0}</value>
+  </data>
+  <data name="E2eManualChange" xml:space="preserve">
+    <value>E2E · Selection changed during probing. Skipped automatic switch.</value>
+  </data>
+  <data name="E2ePageFailed" xml:space="preserve">
+    <value>Comparison failed and was ignored</value>
+  </data>
+  <data name="E2ePageCollecting" xml:space="preserve">
+    <value>Valid comparisons {0}/3</value>
+  </data>
+  <data name="E2ePageInconsistent" xml:space="preserve">
+    <value>No three consecutive wins</value>
+  </data>
+  <data name="E2ePageBelowMargin" xml:space="preserve">
+    <value>Median savings below the jitter threshold</value>
+  </data>
+  <data name="E2ePageSwitch" xml:space="preserve">
+    <value>Three faster 16 KiB loads with sufficient median savings</value>
+  </data>
+  <data name="E2ePoolTitle" xml:space="preserve">
+    <value>E2E pools</value>
+  </data>
+  <data name="E2ePoolFilter" xml:space="preserve">
+    <value>Filter by name or pool</value>
+  </data>
+  <data name="E2ePoolHelp" xml:space="preserve">
+    <value>Ranks use eligible routes and time-slot history, falling back to overall history. Lower estimates are better. The current route has its own slot. Retry is the earliest normal recheck time.</value>
+  </data>
+  <data name="E2ePoolEmpty" xml:space="preserve">
+    <value>Activate an automatic E2E group and wait for the first batch.</value>
+  </data>
+  <data name="E2eBuildingTitle" xml:space="preserve">
+    <value>Building pools · provisional ranking</value>
+  </data>
+  <data name="E2eReadyTitle" xml:space="preserve">
+    <value>Live pools · historical ranking</value>
+  </data>
+  <data name="E2ePoolActive" xml:space="preserve">
+    <value>Active</value>
+  </data>
+  <data name="E2ePoolLeader" xml:space="preserve">
+    <value>Leader</value>
+  </data>
+  <data name="E2ePoolReserve" xml:space="preserve">
+    <value>Reserve</value>
+  </data>
+  <data name="E2ePoolRotation" xml:space="preserve">
+    <value>Rotation</value>
+  </data>
+  <data name="E2ePoolRecheck" xml:space="preserve">
+    <value>Recheck</value>
+  </data>
+  <data name="E2ePoolCooling" xml:space="preserve">
+    <value>Cooling</value>
+  </data>
+  <data name="E2ePoolUnseen" xml:space="preserve">
+    <value>Untested</value>
+  </data>
+  <data name="E2eColumnRank" xml:space="preserve">
+    <value>Rank</value>
+  </data>
+  <data name="E2eColumnGroup" xml:space="preserve">
+    <value>Pool</value>
+  </data>
+  <data name="E2eColumnFront" xml:space="preserve">
+    <value>Front</value>
+  </data>
+  <data name="E2eColumnEstimate" xml:space="preserve">
+    <value>Est. (ms)</value>
+  </data>
+  <data name="E2eColumnJitter" xml:space="preserve">
+    <value>Jitter (ms)</value>
+  </data>
+  <data name="E2eColumnReliability" xml:space="preserve">
+    <value>Success</value>
+  </data>
+  <data name="E2eColumnSamples" xml:space="preserve">
+    <value>Samples</value>
+  </data>
+  <data name="E2eColumnLast" xml:space="preserve">
+    <value>Last probe</value>
+  </data>
+  <data name="E2eColumnRetry" xml:space="preserve">
+    <value>Cooldown ends</value>
   </data>
 </root>

@@ -9,6 +9,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     private readonly WebRoutePolicy _policy = new();
     private readonly WebPageComparison _page = new();
     private bool _unreachable;
+    private bool _building;
+    private volatile WebRoutePools? _pools;
+    public WebRoutePools? Pools => _pools;
     private E2eProfileMap? _profiles;
 
     public async Task RunAsync(CancellationToken ct)
@@ -39,6 +42,12 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 try
                 {
                     await RunRoundAsync(api, ct);
+                    if (_building)
+                    {
+                        followUp = false;
+                        await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                        continue;
+                    }
                 }
                 catch (Exception) when (!ct.IsCancellationRequested)
                 {
@@ -74,26 +83,27 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
             ECoreType.sing_box, local, ct, _profiles);
         var active = routes.Single(r => plan.Tag(r.Front) == current);
+        _building = routes.Count > E2eSpeedtestService.ProbeLimit && !_policy.AwaitingConfirmation
+            && routes.Any(r => r.LastProbe == 0);
         var selected = _policy.Select(routes, now, active, _unreachable);
         var results = await E2eSpeedtestService.MeasureAsync(selected, now, ProbeAsync, ct, active);
         _unreachable = results.All(r => !r.Timing.Success);
         await E2eSpeedtestService.SaveAsync(results);
         var previous = results.Single(r => r.Route == active);
-        var next = _policy.Choose(previous, results, now);
-        var detail = "";
-        if (next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
+        var decision = _policy.Choose(previous, results, now, _building);
+        var next = decision.Selected;
+        WebPageResult? page = null;
+        if (!_building && next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
             && _page.Candidate(previous, results, now) is { } other)
         {
             // Sequential requests avoid measuring competition on the shared exit.
             var activeMs = await ViaRouteAsync(active, WebPageComparison.MeasureAsync, ct);
             var otherMs = await ViaRouteAsync(other.Route, WebPageComparison.MeasureAsync, ct);
-            if (activeMs > 0 && otherMs > 0)
-            {
-                detail = $" · 16 KiB ({AutoE2ePlan.Text("BeforeVsCandidate")}) {activeMs} / {otherMs} ms";
-            }
-            if (_page.PreferCandidate(previous, other, activeMs, otherMs, now))
+            page = _page.Compare(previous, other, activeMs, otherMs, now);
+            if (page.Switch)
             {
                 next = other;
+                decision = decision with { Selected = next };
             }
         }
         var changed = next != previous;
@@ -102,6 +112,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             // A manual change while measuring takes precedence.
             if (await ReadActiveAsync(api, ct) != current)
             {
+                report(AutoE2ePlan.Text("ManualChange"));
                 return;
             }
             var name = plan.Tag(next.Route.Front);
@@ -114,14 +125,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             _policy.Switched(now);
         }
 
-        var label = AutoE2ePlan.Text(changed ? "AutoSwitch" : "AutoActive");
-        var time = next.Timing;
-        var responseTime = time.Success
-            ? $"{AutoE2ePlan.Text("First")} {time.FirstMs} / {AutoE2ePlan.Text("Repeat")} {time.RepeatMs}"
-            : ResUI.OperationFailed;
-        var cooling = routes.Count(r => r != next.Route && r.RetryAt > now);
-        report($"{label} · {next.Route.Front.Remarks} → {plan.Exit.Remarks} · {responseTime} · {results.Count}/{routes.Count}"
-            + $" · {AutoE2ePlan.Text("Cooling")} {cooling}{detail}");
+        var pools = WebRoutePolicy.Pools(routes, next.Route, now);
+        _pools = pools;
+        report(WebRouteLog.Format(decision, results.Count, pools, page));
     }
 
     private Task<WebTiming> ProbeAsync(E2eRoute route, CancellationToken ct) =>

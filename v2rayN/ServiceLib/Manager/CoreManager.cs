@@ -16,6 +16,8 @@ public class CoreManager
     private ProcessService? _processPreService;
     private bool _linuxSudo = false;
     private CancellationTokenSource? _autoStop;
+    private volatile AutoE2eService? _autoMonitor;
+    public WebRoutePools? E2ePools => _autoMonitor?.Pools;
     private Task _autoTask = Task.CompletedTask;
     private Func<bool, string, Task>? _updateFunc;
     private const string _tag = "CoreHandler";
@@ -106,6 +108,7 @@ public class CoreManager
                 var monitor = new AutoE2eService(plan, _config.SpeedTestItem, AppManager.Instance.StatePort2,
                     NoticeManager.Instance.SendMessageEx);
                 _autoStop = new CancellationTokenSource();
+                _autoMonitor = monitor;
                 _autoTask = monitor.RunAsync(_autoStop.Token);
             }
             await UpdateFunc(true, $"{node.GetSummary()}");
@@ -164,6 +167,7 @@ public class CoreManager
         if (_autoStop is { } stop)
         {
             _autoStop = null;
+            _autoMonitor = null;
             stop.Cancel();
             await _autoTask;
             stop.Dispose();

@@ -38,9 +38,10 @@ public class E2eRouteHistory
 
         if (!success || slow)
         {
-            Strikes = Math.Min(8, Strikes + 1);
-            // Allow one immediate recheck. Repeated misses back off from 15 min to 6 h.
-            RetryAt = Strikes < 2 ? 0 : now + Math.Min(21600, 900 << (Strikes - 2));
+            // The second strike starts a 15-minute cooldown. The tenth hits the 48-hour cap.
+            Strikes = Math.Min(10, Strikes + 1);
+            var minutes = Strikes < 2 ? 0 : Math.Min(48 * 60, 15 << (Strikes - 2));
+            RetryAt = minutes == 0 ? 0 : now + (minutes * 60);
         }
         else
         {

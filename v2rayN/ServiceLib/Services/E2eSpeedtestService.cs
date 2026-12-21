@@ -7,13 +7,14 @@ public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eR
     public long RetryAt => Math.Max(History.RetryAt, Overall?.RetryAt ?? 0);
     public double Estimate => History.Samples > 0 ? History.Cost() : Overall?.Cost() ?? double.PositiveInfinity;
 
-    public static string Key(ProfileItem front, ProfileItem exit, ECoreType core, SpeedTestItem targets)
+    public static string Key(ProfileItem front, ProfileItem exit, ECoreType core, SpeedTestItem targets,
+        E2eProfileMap? map = null)
     {
         // Never store endpoints, credentials or test URLs in the history table.
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            front,
-            exit,
+            front = map?.Identity(front) ?? front,
+            exit = map?.Identity(exit) ?? exit,
             core,
             targets.SpeedPingTestUrl
         });
@@ -129,12 +130,14 @@ public static class E2eSpeedtestService
 
     public static string PeriodKey(string key, DateTimeOffset local) => $"{key}:{local.Hour / 3}";
 
-    internal static async Task<List<E2eRoute>> LoadRoutesAsync(List<ProfileItem> fronts, ProfileItem exit,
-        SpeedTestItem settings, ECoreType? forcedCore, DateTimeOffset local, CancellationToken ct)
+    public static async Task<List<E2eRoute>> LoadRoutesAsync(List<ProfileItem> fronts, ProfileItem exit,
+        SpeedTestItem settings, ECoreType? forcedCore, DateTimeOffset local, CancellationToken ct,
+        E2eProfileMap? map = null)
     {
         var db = SQLiteHelper.Instance;
         var cutoff = local.AddDays(-30).ToUnixTimeSeconds();
         await db.ExecuteAsync($"delete from E2eWebHistory where LastProbe < {cutoff}");
+        map ??= await E2eProfileMap.CreateAsync(fronts.Append(exit));
         var candidates = new Dictionary<string, (ProfileItem Front, ECoreType Core)>();
         foreach (var front in fronts)
         {
@@ -144,10 +147,11 @@ public static class E2eSpeedtestService
             {
                 continue;
             }
-            var key = E2eRoute.Key(front, exit, core, settings);
+            var key = E2eRoute.Key(front, exit, core, settings, map);
             candidates[key] = (front, core);
         }
 
+        await map.MigrateHistoryAsync(candidates, exit, settings, ct);
         var routes = new List<E2eRoute>();
         foreach (var chunk in candidates.Keys.Chunk(Global.SqliteMaxBatchSize / 2))
         {

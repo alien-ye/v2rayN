@@ -9,6 +9,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     private readonly WebRoutePolicy _policy = new();
     private readonly WebPageComparison _page = new();
     private bool _unreachable;
+    private E2eProfileMap? _profiles;
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -69,8 +70,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var local = DateTimeOffset.Now;
         var now = local.ToUnixTimeSeconds();
         var current = await ReadActiveAsync(api, ct);
+        _profiles ??= await E2eProfileMap.CreateAsync(plan.Fronts.Append(plan.Exit));
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
-            ECoreType.sing_box, local, ct);
+            ECoreType.sing_box, local, ct, _profiles);
         var active = routes.Single(r => plan.Tag(r.Front) == current);
         var selected = _policy.Select(routes, now, active, _unreachable);
         var results = await E2eSpeedtestService.MeasureAsync(selected, now, ProbeAsync, ct, active);

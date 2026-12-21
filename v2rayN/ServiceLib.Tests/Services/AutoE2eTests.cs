@@ -173,6 +173,35 @@ public class AutoE2eTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Cooldown_ShouldDoubleTo48HoursThenResetOnRecovery(bool slow)
+    {
+        var route = Route("cooling");
+        var now = Now;
+        var policy = new WebRoutePolicy();
+        foreach (var minutes in new[] { 0, 15, 30, 60, 120, 240, 480, 960, 1920, 2880, 2880 })
+        {
+            route.History.Record(now, slow ? 500 : 0, slow);
+            if (minutes == 0)
+            {
+                await route.RetryAt.Should().BeEqualTo(0L);
+                continue;
+            }
+            now += minutes * 60;
+            await route.RetryAt.Should().BeEqualTo(now);
+            await policy.Select([route], now - 1).Count.Should().BeEqualTo(0);
+            await policy.Select([route], now).Count.Should().BeEqualTo(1);
+        }
+        route.History.Record(now, 100, false);
+        await route.History.Strikes.Should().BeEqualTo(0);
+        await route.RetryAt.Should().BeEqualTo(0L);
+        route.History.Record(now, 0, false);
+        route.History.Record(now, 0, false);
+        await route.RetryAt.Should().BeEqualTo(now + 900);
+    }
+
+    [Test]
     public async Task SlowRoutes_ShouldBackOffAndRecoverWithoutBlockingActive()
     {
         var policy = new WebRoutePolicy();

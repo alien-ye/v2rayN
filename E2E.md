@@ -9,6 +9,16 @@ This fork targets v2rayN 7.25.6 **Avalonia Desktop**. Configure the outer group 
 
 在最外层策略组中保留原有子组，使用 **sing_box**，把 **策略组类型** 改为 **E2E 自动测速与选路**，保存并启用该组。程序沿用所在订阅的唯一固定落地，启动后自动测、自动切换。可在“信息”中查看首请求、后续请求、抽测数量和冷却数量。两条链路表现接近时，会通过同一落地访问 Cloudflare 的小资源，比较加载时间。在“信息”工具栏点击 **E2E 节点池**，可查看全组、搜索节点名称或筛选所属池。切回“最低延迟”即可关闭。
 
+## Clash subscriptions
+
+In the subscription editor, enter one original Clash YAML URL, leave conversion, additional URLs and custom core type empty, then enable **Split Clash nodes locally** and update the subscription. Choose this subscription in the child policy group that supplies fronts. Keep the fixed exit on the outer group. Reload the core if the running pool still shows the old list.
+
+Splitting reads inline `proxies` only. It supports basic VMess, VLESS and Trojan over TCP, WebSocket or gRPC, and plain Shadowsocks. Unsupported entries such as plugins, Reality options and chained proxies are skipped. The status shows the imported and total counts. It ignores provider rules, groups, DNS and controller settings. Leave splitting off for whole-file Mihomo import. This option is off for existing subscriptions.
+
+A refresh with no usable matches keeps the previous nodes. A successful refresh replaces only subscription-managed nodes with the accepted subset. A unique name within the subscription and protocol keeps its profile ID when the endpoint changes. Use a separate subscription if you want to keep a whole-file profile too.
+
+订阅分组中填入原始 Clash YAML 地址，清空转换目标、更多地址和自定义 Core 类型，勾选 **本地拆分 Clash 节点**，保存后更新该订阅。把它选入现有前置策略组，外层固定落地保持不变。只读取内联节点，不导入订阅方的规则和策略组。更新时会跳过不支持或不符合筛选条件的条目。若没有可用条目，保留上次配置。
+
 ## Subscription and monthly preference
 
 **E2E pools** shows the front’s subscription and the policy group(s) that directly include it. Filter by either name, node or pool. Shared fronts appear once. The plan reads names when the core starts. Renaming a group does not change route history.

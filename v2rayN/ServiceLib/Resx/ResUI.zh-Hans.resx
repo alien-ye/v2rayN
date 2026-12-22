@@ -2215,4 +2215,16 @@
   <data name="E2eMonthlyTie" xml:space="preserve">
     <value>月付优先 · 两项最多慢 {0} ms · 候选减当前（综合 / 即时）{1:0.0} / {2:0.0} ms</value>
   </data>
+  <data name="ClashImportLabel" xml:space="preserve">
+    <value>本地拆分 Clash 节点</value>
+  </data>
+  <data name="ClashImportConflict" xml:space="preserve">
+    <value>拆分 Clash 节点时，请清空订阅转换目标、更多地址和自定义 Core 类型。</value>
+  </data>
+  <data name="ClashImportCount" xml:space="preserve">
+    <value>Clash 共 {1} 条，过滤和校验后导入 {0} 个节点。</value>
+  </data>
+  <data name="ClashImportFailed" xml:space="preserve">
+    <value>没有可导入的 Clash 节点，已保留原有配置。</value>
+  </data>
 </root>

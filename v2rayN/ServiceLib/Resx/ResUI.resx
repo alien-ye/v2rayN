@@ -2223,4 +2223,16 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eMonthlyTie" xml:space="preserve">
     <value>Monthly preference · both costs within +{0} ms · candidate minus current (adjusted / live) {1:0.0} / {2:0.0} ms</value>
   </data>
+  <data name="ClashImportLabel" xml:space="preserve">
+    <value>Split Clash nodes locally</value>
+  </data>
+  <data name="ClashImportConflict" xml:space="preserve">
+    <value>Clear the conversion target, additional URLs and custom core type before splitting Clash nodes.</value>
+  </data>
+  <data name="ClashImportCount" xml:space="preserve">
+    <value>Clash imported {0} of {1} entries after filtering and validation.</value>
+  </data>
+  <data name="ClashImportFailed" xml:space="preserve">
+    <value>No usable Clash nodes. Existing profiles were kept.</value>
+  </data>
 </root>

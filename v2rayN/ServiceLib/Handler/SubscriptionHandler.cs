@@ -38,7 +38,7 @@ public static class SubscriptionHandler
                 var result = await DownloadAllSubscriptions(config, item, blProxy, downloadHandle);
 
                 // Process download result
-                if (await ProcessDownloadResult(config, item.Id, result, hashCode, updateFunc))
+                if (await ProcessDownloadResult(config, item, result, hashCode, updateFunc))
                 {
                     successCount++;
                 }
@@ -48,6 +48,11 @@ public static class SubscriptionHandler
             catch (Exception ex)
             {
                 var hashCode = $"{item.Remarks}->";
+                if (item.ImportClashProxies)
+                {
+                    await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgFailedImportSubscription} ({ex.GetType().Name})");
+                    continue;
+                }
                 Logging.SaveLog("UpdateSubscription", ex);
                 await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgFailedImportSubscription}: {ex.Message}");
                 await updateFunc?.Invoke(false, "-------------------------------------------------------");
@@ -90,6 +95,7 @@ public static class SubscriptionHandler
         var downloadHandle = new DownloadService
         {
             AcceptHeader = "*/*",
+            RedactErrors = item.ImportClashProxies,
             RequestHeaders = requestHeaders
         };
         downloadHandle.Error += (sender2, args) =>
@@ -118,7 +124,7 @@ public static class SubscriptionHandler
         var result = await DownloadMainSubscription(config, item, blProxy, downloadHandle);
 
         // Process additional subscription links (if any)
-        if (item.ConvertTarget.IsNullOrEmpty() && item.MoreUrl.TrimEx().IsNotEmpty())
+        if (!item.ImportClashProxies && item.ConvertTarget.IsNullOrEmpty() && item.MoreUrl.TrimEx().IsNotEmpty())
         {
             result = await DownloadAdditionalSubscriptions(item, result, blProxy, downloadHandle);
         }
@@ -132,7 +138,7 @@ public static class SubscriptionHandler
         var url = Utils.GetPunycode(item.Url.TrimEx());
 
         // If conversion is needed
-        if (item.ConvertTarget.IsNotEmpty())
+        if (!item.ImportClashProxies && item.ConvertTarget.IsNotEmpty())
         {
             var subConvertUrl = config.ConstItem.SubConvertUrl.IsNullOrEmpty()
                 ? Global.SubConvertUrls.FirstOrDefault()
@@ -194,7 +200,7 @@ public static class SubscriptionHandler
         return result;
     }
 
-    private static async Task<bool> ProcessDownloadResult(Config config, string id, string result, string hashCode, Func<bool, string, Task> updateFunc)
+    private static async Task<bool> ProcessDownloadResult(Config config, SubItem item, string result, string hashCode, Func<bool, string, Task> updateFunc)
     {
         if (result.IsNullOrEmpty())
         {
@@ -204,22 +210,19 @@ public static class SubscriptionHandler
 
         await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgGetSubscriptionSuccessfully}");
 
-        // If result is too short, display content directly
-        if (result.Length < 99)
-        {
-            await updateFunc?.Invoke(false, $"{hashCode}{result}");
-        }
-
         await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartParsingSubscription}");
 
-        // Add servers to configuration
-        var ret = await ConfigHandler.AddBatchServers(config, result, id, true);
-        if (ret <= 0)
+        // Subscription bodies and YAML parser diagnostics can contain credentials.
+        if (item.ImportClashProxies)
         {
-            Logging.SaveLog("FailedImportSubscription");
-            Logging.SaveLog(result);
+            var (imported, total) = await ConfigHandler.ImportClashProxies(config, item, result);
+            var key = imported > 0 ? "ClashImportCount" : "ClashImportFailed";
+            var message = string.Format(ResUI.ResourceManager.GetString(key, ResUI.Culture)!, imported, total);
+            await updateFunc?.Invoke(false, $"{hashCode}{message}");
+            return imported > 0;
         }
 
+        var ret = await ConfigHandler.AddBatchServers(config, result, item.Id, true);
         // Update completion message
         await updateFunc?.Invoke(false, ret > 0
                 ? $"{hashCode}{ResUI.MsgUpdateSubscriptionEnd}"

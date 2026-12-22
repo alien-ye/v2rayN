@@ -142,7 +142,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var current = await ReadActiveAsync(api, ct);
         _profiles ??= await E2eProfileMap.CreateAsync(plan.Fronts.Append(plan.Exit));
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
-            ECoreType.sing_box, local, ct, _profiles);
+            ECoreType.sing_box, local, ct, _profiles, plan.Sources);
         var active = routes.Single(r => plan.Tag(r.Front) == current);
         _building = routes.Count > E2eSpeedtestService.ProbeLimit && !_policy.AwaitingConfirmation
             && routes.Any(r => r.LastProbe == 0);

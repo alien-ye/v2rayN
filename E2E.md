@@ -9,11 +9,21 @@ This fork targets v2rayN 7.25.6 **Avalonia Desktop**. Configure the outer group 
 
 在最外层策略组中保留原有子组，使用 **sing_box**，把 **策略组类型** 改为 **E2E 自动测速与选路**，保存并启用该组。程序沿用所在订阅的唯一固定落地，启动后自动测、自动切换。可在“信息”中查看首请求、后续请求、抽测数量和冷却数量。两条链路表现接近时，会通过同一落地访问 Cloudflare 的小资源，比较加载时间。在“信息”工具栏点击 **E2E 节点池**，可查看全组、搜索节点名称或筛选所属池。切回“最低延迟”即可关闭。
 
+## Subscription and monthly preference
+
+**E2E pools** shows the front’s subscription and the policy group(s) that directly include it. Filter by either name, node or pool. Shared fronts appear once. The plan reads names when the core starts. Renaming a group does not change route history.
+
+The subscription or direct group name must begin with a separate **月付** or **Monthly** label, such as `月付 - East`. Brackets are supported. A conflicting **不限时**, **不限期** or **PAYG** prefix disables the bonus. Node names and provider URLs are never used to infer payment type.
+
+Monthly routes receive a 5 ms historical score reduction by default. Among successful live probes, a monthly route with no strikes or cooldown and within the jitter cap can lead if its adjusted and instantaneous costs are each at most 5 ms slower than the raw winner. The measurements stay unchanged. A switch relying on this preference also needs both comparisons against the current route, an expired hold and at least three consecutive wins by the same candidate. Normal clear wins and failure recovery keep their own rules. Set `MonthlyBonusMs` to 0 to disable this preference.
+
+在 **E2E 节点池** 可按订阅、直接所属策略组、节点或池名筛选。订阅或直接策略组以“月付 - ”或“Monthly - ”开头时自动识别，遇到“不限时”等冲突标记则不加分。默认月付历史分减 5 ms，原始测速不变。仅凭月付优先切换时，综合与即时耗时都不能慢超过 5 ms，必须已过保持期，且同一候选至少连续三次达标。将 `MonthlyBonusMs` 设为 0 可关闭。
+
 ## Live settings
 
 Expand **Live settings** in **E2E pools**. Edit the values and review the previous pair against the ordinary margin. This preview holds the pair fixed and excludes the hold and confirmation rules. **Set margin to 40 ms** changes just the minimum, maximum and percentage. **Save and apply** persists global automatic settings and wakes the worker for a new round without restarting the core. A changed policy resets pending wins and page samples but retains the hold and rate limit.
 
-在 **信息 → E2E 节点池 → 自动选路参数** 调整。预览沿用上一轮的一对线路，只判断常规门槛。**填入固定 40 ms** 只改上下限和领先比例。点击 **保存并应用** 后，下一轮使用新参数，保留冷却和切换保持期。默认要求综合与即时优势都达到当前基础分的 15%，最低 15 ms，最高 80 ms。抖动只计入评分。
+在 **信息 → E2E 节点池 → 自动选路参数** 调整。预览沿用上一轮的一对线路，显示常规门槛和月付优先判断。**填入固定 40 ms** 只改上下限和领先比例。点击 **保存并应用** 后，下一轮使用新参数，保留冷却和切换保持期。默认要求综合与即时优势都达到当前基础分的 15%，最低 15 ms，最高 80 ms。抖动只计入评分。
 
 ### File editing
 
@@ -23,6 +33,7 @@ Automatic mode creates `guiConfigs/e2e-routing.json` alongside the active `guiNC
 
 | Key | Default | Range | Meaning |
 | --- | ---: | ---: | --- |
+| MonthlyBonusMs | 5 | 0–15 | 月付优先 / monthly tolerance |
 | MinimumMs | 15 | 1–1000 | 最小优势 / minimum advantage |
 | MaximumMs | 80 | MinimumMs–1000 | 最大门槛 / cap |
 | GainPercent | 15 | 0–50 | 领先比例 / relative margin |

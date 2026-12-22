@@ -6,6 +6,12 @@ public enum WebPool { Active, Leader, Reserve, Rotation, Recheck, Cooling, Unsee
 public record WebPoolRow(string Name, WebPool Kind, int Rank, double Estimate, double JitterMs,
     double Reliability, int Samples, long LastProbe, long RetryAt)
 {
+    public WebRouteSource Source { get; init; } = WebRouteSource.Unknown;
+    public string Subscription => Source.Subscription.Length == 0 ? "—" : Source.Subscription;
+    public string PolicyGroup => Source.PolicyGroup.Length == 0 ? "—" : Source.PolicyGroup;
+    public bool Matches(string filter) => new[] { Name, Pool, Subscription, PolicyGroup }
+        .Any(s => s.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
     public string Pool => AutoE2ePlan.Text("Pool" + Kind);
     public string Position => Rank == 0 ? "—" : Rank.ToString();
     public string Score => double.IsFinite(Estimate) ? Estimate.ToString("0.0") : "—";

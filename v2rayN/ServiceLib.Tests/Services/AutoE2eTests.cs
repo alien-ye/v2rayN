@@ -21,7 +21,9 @@ public class AutoE2eTests
             group, exit, Group("a", "first", "fourth", "root"), Group("b", "second", "first"),
             Group("c", "exit", "missing", "third"), Node("first"), Node("second"), Node("third"), Node("fourth")
         ];
-        var fronts = AutoE2ePlan.CollectFronts(group, exit, profiles.ToDictionary(p => p.IndexId));
+        var groups = new Dictionary<string, List<string>>();
+        var fronts = AutoE2ePlan.CollectFronts(group, exit, profiles.ToDictionary(p => p.IndexId), groups);
+        await string.Join(",", groups["first"]).Should().BeEqualTo("a,b");
         await string.Join(",", fronts.Select(p => p.IndexId)).Should().BeEqualTo("first,second,third,fourth");
     }
 
@@ -75,6 +77,7 @@ public class AutoE2eTests
         front.Subid = other.Subid = $"airport-{id}";
         var sub = new SubItem { Id = id, NextProfile = exit.Remarks };
         var child = Group($"child-{id}");
+        child.Remarks = "月付 - regional";
         child.SetProtocolExtra(child.GetProtocolExtra() with { SubChildItems = front.Subid, Filter = "^keep-" });
         var root = Group($"root-{id}", child.IndexId);
         root.Subid = sub.Id;
@@ -84,6 +87,7 @@ public class AutoE2eTests
         var context = CoreConfigTestFactory.CreateContext(config, root, Core);
 
         await db.ReplaceAsync(sub);
+        await db.ReplaceAsync(new SubItem { Id = front.Subid, Remarks = "front subscription" });
         await db.InsertAllAsync(new[] { front, other, child });
         await CoreConfigContextBuilder.ResolveNodeAsync(context, root, false);
         await (await AutoE2ePlan.ResolveAsync(context)).Should().BeNull();
@@ -91,6 +95,7 @@ public class AutoE2eTests
         var plan = await AutoE2ePlan.ResolveAsync(context);
         await plan!.Fronts.Single().IndexId.Should().BeEqualTo(front.IndexId);
         await plan.Exit.IndexId.Should().BeEqualTo(exit.IndexId);
+        await plan.Sources[front.IndexId].Should().BeEqualTo(new WebRouteSource("front subscription", child.Remarks, true));
         var duplicate = Node($"duplicate-{id}");
         duplicate.Remarks = exit.Remarks;
         await db.ReplaceAsync(duplicate);

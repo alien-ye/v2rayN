@@ -53,7 +53,13 @@ public static class WebRouteLog
             WebRouteReason.Failover => Text("ReasonFailover"),
             _ => throw new ArgumentOutOfRangeException(nameof(decision))
         };
-        if (decision.Margin is { } margin)
+        if (decision.MonthlyBonusMs > 0)
+        {
+            var monthly = ranked[0];
+            reason += " · " + Text("MonthlyTie", decision.MonthlyBonusMs, monthly.Cost - current.Cost,
+                monthly.Timing.Cost - current.Timing.Cost);
+        }
+        else if (decision.Margin is { } margin)
         {
             var best = ranked[0];
             reason += " · " + Text("Advantage", current.Cost - best.Cost,

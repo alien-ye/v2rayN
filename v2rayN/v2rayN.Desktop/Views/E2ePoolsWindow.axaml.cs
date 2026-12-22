@@ -13,7 +13,7 @@ public partial class E2ePoolsWindow : Window
         Title = AutoE2ePlan.Text("PoolTitle");
         txtFilter.PlaceholderText = AutoE2ePlan.Text("PoolFilter");
         txtHelp.Text = AutoE2ePlan.Text("PoolHelp");
-        string[] headers = ["Rank", "Group", "Front", "Estimate", "Jitter", "Reliability", "Samples", "Last", "Retry"];
+        string[] headers = ["Rank", "Group", "Subscription", "Front", "PolicyGroup", "Estimate", "Jitter", "Reliability", "Samples", "Last", "Retry"];
         for (var i = 0; i < headers.Length; i++)
         {
             gridNodes.Columns[i].Header = AutoE2ePlan.Text("Column" + headers[i]);
@@ -40,7 +40,7 @@ public partial class E2ePoolsWindow : Window
             : $"{_snapshot.Title} · {_snapshot.Progress} · {DateTimeOffset.FromUnixTimeSeconds(_snapshot.Updated).ToLocalTime():HH:mm:ss}";
         txtSummary.Text = _snapshot?.Summary ?? "";
         var active = _snapshot?.Rows.FirstOrDefault(r => r.Kind == WebPool.Active);
-        txtDetail.Text = active == null ? "" : $"{AutoE2ePlan.Text("PoolActive")} · {active.Name}";
+        txtDetail.Text = active == null ? "" : $"{AutoE2ePlan.Text("PoolActive")} · {active.Name} · {active.Subscription} · {active.PolicyGroup}";
         Preview();
         FilterRows();
     }
@@ -48,7 +48,6 @@ public partial class E2ePoolsWindow : Window
     private void FilterRows()
     {
         var filter = txtFilter.Text?.Trim() ?? "";
-        gridNodes.ItemsSource = _snapshot?.Rows.Where(r => r.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
-            || r.Pool.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        gridNodes.ItemsSource = _snapshot?.Rows.Where(r => r.Matches(filter)).ToList();
     }
 }

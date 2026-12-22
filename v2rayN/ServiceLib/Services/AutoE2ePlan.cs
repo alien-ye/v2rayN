@@ -1,11 +1,32 @@
 namespace ServiceLib.Services;
 
+public sealed record WebRouteSource(string Subscription, string PolicyGroup, bool Monthly)
+{
+    public static WebRouteSource Unknown { get; } = new("", "", false);
+
+    public static WebRouteSource From(string? subscription, IEnumerable<string> groups)
+    {
+        static string Clean(string? value) => value?.Replace('\r', ' ').Replace('\n', ' ').Trim() ?? "";
+        static bool HasLabel(string value, string label) =>
+            Regex.IsMatch(value, $@"^[【\[]?{label}(?:$|[】\]\s:：|_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        var names = groups.Select(Clean).Where(n => n.Length > 0).Distinct().ToList();
+        var sub = Clean(subscription);
+        var labels = names.Append(sub).ToList();
+        // Only user-controlled names determine billing. Conflicting labels cancel the preference.
+        var monthly = labels.Any(n => HasLabel(n, "(?:月付|monthly)"))
+            && !labels.Any(n => HasLabel(n, "(?:不限时|不限期|payg)"));
+        return new(sub, string.Join(" / ", names), monthly);
+    }
+}
+
 // Snapshot of the active group. Never re-resolve a profile while its core is running.
 public sealed class AutoE2ePlan
 {
     public const string Inbound = "e2e-probe";
     public required ProfileItem Exit { get; init; }
     public required List<ProfileItem> Fronts { get; init; }
+    public IReadOnlyDictionary<string, WebRouteSource> Sources { get; init; } = new Dictionary<string, WebRouteSource>();
     public required int Port { get; init; }
     public string Password { get; } = Guid.NewGuid().ToString("N");
 
@@ -44,25 +65,37 @@ public sealed class AutoE2ePlan
         {
             return null;
         }
-        var fronts = CollectFronts(group, exit, context.AllProxiesMap);
+        var groups = new Dictionary<string, List<string>>();
+        var fronts = CollectFronts(group, exit, context.AllProxiesMap, groups);
         if (fronts.Count == 0)
         {
             return null;
         }
+        var subscriptions = (await AppManager.Instance.SubItems() ?? []).ToDictionary(s => s.Id, s => s.Remarks);
         return new AutoE2ePlan
         {
             Exit = exit,
             Fronts = fronts,
+            Sources = fronts.ToDictionary(f => f.IndexId, f => WebRouteSource.From(
+                subscriptions.GetValueOrDefault(f.Subid ?? ""), groups[f.IndexId])),
             Port = Utils.GetFreePort(AppManager.Instance.GetLocalPort(EInboundProtocol.speedtest))
         };
     }
 
     public static List<ProfileItem> CollectFronts(ProfileItem group, ProfileItem exit,
-        IReadOnlyDictionary<string, ProfileItem> profiles)
+        IReadOnlyDictionary<string, ProfileItem> profiles, Dictionary<string, List<string>>? groups = null)
     {
         var visited = new HashSet<string> { exit.IndexId };
-        List<ProfileItem> Visit(ProfileItem item)
+        List<ProfileItem> Visit(ProfileItem item, string parent)
         {
+            if (groups != null && item.ConfigType != EConfigType.PolicyGroup && item.IndexId != exit.IndexId)
+            {
+                if (!groups.TryGetValue(item.IndexId, out var names))
+                {
+                    groups[item.IndexId] = names = [];
+                }
+                names.Add(parent);
+            }
             if (!visited.Add(item.IndexId))
             {
                 return [];
@@ -75,10 +108,10 @@ public sealed class AutoE2ePlan
             // Interleave child groups so a large subscription cannot monopolize the first rounds.
             var children = Utils.String2List(item.GetProtocolExtra().ChildItems) ?? [];
             return children.Where(profiles.ContainsKey).SelectMany(id =>
-                    Visit(profiles[id]).Select((node, position) => (node, position)))
+                    Visit(profiles[id], item.Remarks).Select((node, position) => (node, position)))
                 .OrderBy(pair => pair.position).Select(pair => pair.node).ToList();
         }
 
-        return Visit(group);
+        return Visit(group, "");
     }
 }

@@ -338,4 +338,75 @@ public class WebRoutePoolTests
             dir.Delete(true);
         }
     }
+
+    [Test]
+    public async Task Sources_ShouldRecognizeExplicitBillingLabelsAndSearchBothColumns()
+    {
+        var source = WebRouteSource.From("Example", ["月付 - Regional", "West", "West"]);
+        await source.Monthly.Should().BeTrue();
+        await source.PolicyGroup.Should().BeEqualTo("月付 - Regional / West");
+        await WebRouteSource.From("[Monthly] Example", []).Monthly.Should().BeTrue();
+        await WebRouteSource.From("非月付", ["West"]).Monthly.Should().BeFalse();
+        await WebRouteSource.From("Example", ["月付 - West", "不限时 - East"]).Monthly.Should().BeFalse();
+
+        var active = Route(1, 200);
+        var other = Route(2, 203) with { Source = source };
+        var pools = WebRoutePolicy.Pools([active, other], active, Now);
+        var first = pools.Rows.First();
+        await first.Matches("example").Should().BeTrue();
+        await first.Matches("regional").Should().BeTrue();
+        await first.Matches("月付").Should().BeTrue();
+        await first.Estimate.Should().BeEqualTo(248d);
+        await other.History.TypicalMs.Should().BeEqualTo(203d);
+        var disabled = new WebRouteSettings { MonthlyBonusMs = 0 };
+        await WebRoutePolicy.Pools([active, other], active, Now, disabled).Rows.First().Kind.Should().BeEqualTo(WebPool.Active);
+        await (disabled with { MonthlyBonusMs = 16 }).IsValid.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task MonthlyTie_ShouldRespectHoldAndRequireThreeWinsWithoutChangingTimings()
+    {
+        var policy = new WebRoutePolicy();
+        var current = new E2eResult(Route(1, 200), new(200, 200));
+        var monthly = new E2eResult(Route(2, 205) with { Source = WebRouteSource.From("月付", []) }, new(205, 205));
+        policy.Switched(Now);
+        WebRouteDecision Choose(int offset) => policy.Choose(current, [current, monthly], Now + offset);
+        await Choose(100).Reason.Should().BeEqualTo(WebRouteReason.Hold);
+        var pending = Choose(900);
+        await pending.MonthlyBonusMs.Should().BeEqualTo(5);
+        await pending.RequiredWins.Should().BeEqualTo(3);
+        await policy.Select([current.Route, monthly.Route, Route(3)], Now + 910, current.Route).Count.Should().BeEqualTo(2);
+        await Choose(910).Selected.Should().BeEqualTo(current);
+        var confirmed = Choose(920);
+        await confirmed.Selected.Should().BeEqualTo(monthly);
+        await confirmed.Selected.Cost.Should().BeEqualTo(205d);
+        var pools = WebRoutePolicy.Pools([current.Route, monthly.Route], monthly.Route, Now + 920);
+        var detail = string.Format(AutoE2ePlan.Text("MonthlyTie"), 5, 5d, 5d);
+        await WebRouteLog.Format(confirmed, 2, pools).Contains(detail).Should().BeTrue();
+        policy.Configure(new() { MonthlyBonusMs = 0 });
+        await Choose(930).Reason.Should().BeEqualTo(WebRouteReason.Best);
+    }
+
+    [Test]
+    public async Task MonthlyTie_ShouldRejectWorseLiveOrAdjustedCostsAndAllowFailover()
+    {
+        var policy = new WebRoutePolicy();
+        var current = new E2eResult(Route(1, 200), new(200, 200));
+        var monthly = new E2eResult(Route(2, 200) with { Source = WebRouteSource.From("Example", ["月付"]) }, new(200, 200));
+        var slowLive = monthly with { Timing = new(206, 206) };
+        await policy.Choose(current, [current, slowLive], Now).Selected.Should().BeEqualTo(current);
+        await policy.AwaitingConfirmation.Should().BeFalse();
+        monthly.Route.History.JitterMs = 6;
+        await policy.Choose(current, [current, monthly], Now + 10).Reason.Should().BeEqualTo(WebRouteReason.Best);
+        monthly.Route.History.JitterMs = 0;
+        monthly.Route.History.Strikes = 1;
+        await policy.Choose(current, [current, monthly], Now + 20).Reason.Should().BeEqualTo(WebRouteReason.Best);
+        monthly.Route.History.Strikes = 0;
+        await policy.Choose(current, [current, monthly], Now + 30).Reason.Should().BeEqualTo(WebRouteReason.Pending);
+        var failed = monthly with { Timing = default };
+        await policy.Choose(failed, [current, failed], Now + 40).Selected.Should().BeEqualTo(current);
+        var faster = new E2eResult(Route(3, 140), new(140, 140));
+        await policy.Choose(monthly, [monthly, faster], Now + 50).Reason.Should().BeEqualTo(WebRouteReason.Pending);
+        await policy.Choose(monthly, [monthly, faster], Now + 60).Selected.Should().BeEqualTo(faster);
+    }
 }

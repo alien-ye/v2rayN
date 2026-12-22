@@ -46,9 +46,19 @@ public record WebSwitchMargin(int MinimumMs, int MaximumMs, double GainPercent, 
 
 public record WebRouteComparison(double CurrentMs, double CurrentJitter, double OtherJitter, double BaseGain, double LiveGain)
 {
+    private bool MonthlyCandidate { get; init; }
+
     public static WebRouteComparison Between(E2eResult current, E2eResult other) =>
         new(current.BaseMs, current.Route.History.JitterMs, other.Route.History.JitterMs,
-            current.BaseMs - other.BaseMs, current.Timing.Cost - other.Timing.Cost);
+            current.BaseMs - other.BaseMs, current.Timing.Cost - other.Timing.Cost)
+        {
+            MonthlyCandidate = !current.Route.Source.Monthly && other.Route.Source.Monthly
+                && other.Route.RetryAt == 0 && other.Route.History.Strikes == 0
+        };
+
+    public bool PrefersMonthly(WebRouteSettings settings) => MonthlyCandidate && settings.MonthlyBonusMs > 0
+        && OtherJitter <= settings.ReserveJitterMs && LiveGain >= -settings.MonthlyBonusMs
+        && AdjustedGain(settings.JitterFactor) >= -settings.MonthlyBonusMs;
 
     public double AdjustedGain(double weight) => BaseGain + weight * (CurrentJitter - OtherJitter);
 
@@ -58,7 +68,7 @@ public record WebRouteComparison(double CurrentMs, double CurrentJitter, double 
 
 public record WebRouteDecision(E2eResult Current, E2eResult Selected, List<E2eResult> Ranked,
     WebRouteReason Reason, WebSwitchMargin? Margin = null, long HoldSeconds = 0,
-    int Wins = 0, int RequiredWins = 0, bool Fast = false);
+    int Wins = 0, int RequiredWins = 0, bool Fast = false, int MonthlyBonusMs = 0);
 
 public sealed class WebRoutePolicy
 {
@@ -66,6 +76,7 @@ public sealed class WebRoutePolicy
     private const int ReserveLimit = 12;
     private WebRouteSettings _settings = new();
     private int _wins;
+    private bool _monthlySeries;
     private readonly Queue<double> _baseline = new();
     private string? _baselineRoute;
     private int _degradedRounds;
@@ -185,7 +196,10 @@ public sealed class WebRoutePolicy
             var rank = ranks.GetValueOrDefault(route);
             return new WebPoolRow(route.Front.Remarks.Replace('\r', ' ').Replace('\n', ' '), Kind(route, rank), rank, route.RankCost(settings),
                 route.Statistics.JitterMs, route.Statistics.Reliability, route.Statistics.Samples,
-                route.LastProbe, route.RetryAt);
+                route.LastProbe, route.RetryAt)
+            {
+                Source = route.Source
+            };
         }).OrderBy(r => r.Rank == 0 ? int.MaxValue : r.Rank).ThenBy(r => r.Kind).ThenBy(r => r.RetryAt).ToList();
         return new WebRoutePools(rows, now);
     }
@@ -208,8 +222,8 @@ public sealed class WebRoutePolicy
         var ranked = RankedAlternatives(routes, active, now, _settings).Take(LeaderLimit + ReserveLimit).ToList();
         var leaders = ranked.Take(LeaderLimit);
         var reserve = ranked.Skip(LeaderLimit).OrderBy(r => r.LastProbe);
+        // Prioritize overdue routes, with a bounded head start for past winners.
         var due = routes.Where(r => r.RetryAt > 0 && r.RetryAt <= now && r != active)
-            // Prioritize overdue routes, with a bounded head start for past winners.
             .OrderBy(r => r.RetryAt + Math.Min(1800, r.Estimate));
         var selected = new List<E2eRoute>();
 
@@ -288,6 +302,18 @@ public sealed class WebRoutePolicy
     public WebRouteDecision Choose(E2eResult current, List<E2eResult> results, long now, bool building = false)
     {
         var ranked = results.Where(r => r.Timing.Success).OrderBy(r => r.Cost).ToList();
+        // Compare to the raw winner, never chain several small concessions.
+        // The preference changes ordering only, leaving all measured costs intact.
+        if (ranked.FirstOrDefault() is { } leader && !leader.Route.Source.Monthly && _settings.MonthlyBonusMs > 0)
+        {
+            var preferred = ranked.FindIndex(r => WebRouteComparison.Between(leader, r).PrefersMonthly(_settings));
+            if (preferred > 0)
+            {
+                var monthly = ranked[preferred];
+                ranked.RemoveAt(preferred);
+                ranked.Insert(0, monthly);
+            }
+        }
         var best = ranked.FirstOrDefault();
         var degraded = TrackDegradation(current);
         var pending = _challenger;
@@ -320,7 +346,9 @@ public sealed class WebRoutePolicy
         {
             return new(current, current, ranked, WebRouteReason.Hold, margin, HoldSeconds - (now - _lastSwitch));
         }
-        if (!comparison.Clears(margin, current.JitterWeight))
+        var clears = comparison.Clears(margin, current.JitterWeight);
+        var monthlyTie = !clears && !Holding(now) && comparison.PrefersMonthly(_settings);
+        if (!clears && !monthlyTie)
         {
             return new(current, current, ranked, WebRouteReason.BelowMargin, margin, Fast: degraded);
         }
@@ -328,15 +356,19 @@ public sealed class WebRoutePolicy
         var consecutive = pending == best.Route.History.RouteKey && _incumbent == current.Route.History.RouteKey
             && now - _pendingSince <= 600;
         _wins = consecutive ? _wins + 1 : 1;
-        var required = degraded ? 2 : _settings.RequiredWins;
+        _monthlySeries = monthlyTie || (consecutive && _monthlySeries);
+        var required = _monthlySeries ? Math.Max(3, _settings.RequiredWins) : degraded ? 2 : _settings.RequiredWins;
+        var bonus = monthlyTie ? _settings.MonthlyBonusMs : 0;
         if (_wins >= required)
         {
-            return new(current, best, ranked, degraded ? WebRouteReason.Degraded : WebRouteReason.Confirmed, margin, Wins: _wins, RequiredWins: required, Fast: degraded);
+            return new(current, best, ranked, degraded && !monthlyTie ? WebRouteReason.Degraded : WebRouteReason.Confirmed,
+                margin, Wins: _wins, RequiredWins: required, Fast: degraded && !monthlyTie, MonthlyBonusMs: bonus);
         }
         _incumbent = current.Route.History.RouteKey;
         _challenger = best.Route.History.RouteKey;
         _pendingSince = now;
-        return new(current, current, ranked, WebRouteReason.Pending, margin, Wins: _wins, RequiredWins: required, Fast: degraded);
+        return new(current, current, ranked, WebRouteReason.Pending,
+            margin, Wins: _wins, RequiredWins: required, Fast: degraded && !monthlyTie, MonthlyBonusMs: bonus);
     }
 
     public void Switched(long now)

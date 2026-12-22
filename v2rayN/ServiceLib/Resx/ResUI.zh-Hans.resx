@@ -2036,10 +2036,10 @@
     <value>E2E 节点池</value>
   </data>
   <data name="E2ePoolFilter" xml:space="preserve">
-    <value>按节点名或所属池筛选</value>
+    <value>筛选节点、订阅、策略组或池</value>
   </data>
   <data name="E2ePoolHelp" xml:space="preserve">
-    <value>历史分越低越好，按时段或总体历史、抖动及样本数计算。过期和高抖动节点参与轮测，达标后自动归队。冷却到期后排队复测。</value>
+    <value>月付历史分已扣除优先值。历史分越低越好，按时段或总体历史、抖动及样本数计算。过期和高抖动节点参与轮测，达标后自动归队。冷却到期后排队复测。</value>
   </data>
   <data name="E2ePoolEmpty" xml:space="preserve">
     <value>请启用 E2E 自动测速与选路策略组，等待首批结果。</value>
@@ -2199,5 +2199,20 @@
   </data>
   <data name="E2eDeadline" xml:space="preserve">
     <value>探测超时</value>
+  </data>
+  <data name="E2eColumnSubscription" xml:space="preserve">
+    <value>订阅</value>
+  </data>
+  <data name="E2eColumnPolicyGroup" xml:space="preserve">
+    <value>策略组</value>
+  </data>
+  <data name="E2eMonthlyBonusMs" xml:space="preserve">
+    <value>月付优先 ms (0–15)</value>
+  </data>
+  <data name="E2eMonthlyPreview" xml:space="preserve">
+    <value>月付优先复测</value>
+  </data>
+  <data name="E2eMonthlyTie" xml:space="preserve">
+    <value>月付优先 · 两项最多慢 {0} ms · 候选减当前（综合 / 即时）{1:0.0} / {2:0.0} ms</value>
   </data>
 </root>

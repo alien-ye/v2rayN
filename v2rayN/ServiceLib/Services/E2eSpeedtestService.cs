@@ -2,6 +2,7 @@ namespace ServiceLib.Services;
 
 public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eRouteHistory History)
 {
+    public WebRouteSource Source { get; init; } = WebRouteSource.Unknown;
     public E2eRouteHistory? Overall { get; init; }
     // Connectivity failures carry across time slots. Congestion stays local to its slot.
     public long RetryAt => Math.Max(History.RetryAt, Overall?.RetryAt ?? 0);
@@ -9,7 +10,8 @@ public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eR
     public double Estimate => Statistics.Cost();
     public double RankCost(WebRouteSettings settings) => !double.IsFinite(Estimate) ? double.PositiveInfinity
         : Statistics.TypicalMs / Math.Max(0.2, Statistics.Reliability) + settings.JitterFactor * Statistics.JitterMs
-            + settings.SamplePenaltyMs / Math.Sqrt(Math.Max(1, Statistics.Samples));
+            + settings.SamplePenaltyMs / Math.Sqrt(Math.Max(1, Statistics.Samples))
+            - (Source.Monthly ? settings.MonthlyBonusMs : 0);
     public long LastProbe => Math.Max(History.LastProbe, Overall?.LastProbe ?? 0);
 
     public static string Key(ProfileItem front, ProfileItem exit, ECoreType core, SpeedTestItem targets,
@@ -142,7 +144,7 @@ public static class E2eSpeedtestService
 
     public static async Task<List<E2eRoute>> LoadRoutesAsync(List<ProfileItem> fronts, ProfileItem exit,
         SpeedTestItem settings, ECoreType? forcedCore, DateTimeOffset local, CancellationToken ct,
-        E2eProfileMap? map = null)
+        E2eProfileMap? map = null, IReadOnlyDictionary<string, WebRouteSource>? sources = null)
     {
         var db = SQLiteHelper.Instance;
         var cutoff = local.AddDays(-30).ToUnixTimeSeconds();
@@ -173,7 +175,11 @@ public static class E2eSpeedtestService
             foreach (var key in chunk)
             {
                 var (front, core) = candidates[key];
-                routes.Add(new E2eRoute(front, exit, core, Lookup(PeriodKey(key, local))) { Overall = Lookup(key) });
+                routes.Add(new E2eRoute(front, exit, core, Lookup(PeriodKey(key, local)))
+                {
+                    Overall = Lookup(key),
+                    Source = sources?.GetValueOrDefault(front.IndexId) ?? WebRouteSource.Unknown
+                });
             }
         }
         return routes;

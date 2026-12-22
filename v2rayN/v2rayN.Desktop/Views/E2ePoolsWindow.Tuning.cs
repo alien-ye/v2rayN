@@ -14,7 +14,7 @@ public partial class E2ePoolsWindow
         btnDefaults.Content = AutoE2ePlan.Text("Defaults");
         btnForty.Content = AutoE2ePlan.Text("Forty");
         string[] keys = ["MinimumMs", "MaximumMs", "GainPercent", "JitterFactor", "HoldMinutes", "RequiredWins",
-            "ConfirmSeconds", "IntervalMinutes", "TimeoutSeconds", "DegradedPercent", "SamplePenaltyMs", "ReserveJitterMs", "StaleMinutes"];
+            "ConfirmSeconds", "IntervalMinutes", "TimeoutSeconds", "DegradedPercent", "SamplePenaltyMs", "ReserveJitterMs", "StaleMinutes", "MonthlyBonusMs"];
         foreach (var key in keys)
         {
             var input = new TextBox();
@@ -82,6 +82,7 @@ public partial class E2ePoolsWindow
 
     private void LoadFields(WebRouteSettings value)
     {
+        _fields["MonthlyBonusMs"].Text = value.MonthlyBonusMs.ToString();
         _fields["MinimumMs"].Text = value.MinimumMs.ToString();
         _fields["MaximumMs"].Text = value.MaximumMs.ToString();
         _fields["GainPercent"].Text = value.GainPercent.ToString();
@@ -102,6 +103,7 @@ public partial class E2ePoolsWindow
         int Number(string key) => int.TryParse(_fields[key].Text, out var value) ? value : -1;
         return new()
         {
+            MonthlyBonusMs = Number("MonthlyBonusMs"),
             MinimumMs = Number("MinimumMs"),
             MaximumMs = Number("MaximumMs"),
             GainPercent = Number("GainPercent"),
@@ -128,7 +130,9 @@ public partial class E2ePoolsWindow
             return;
         }
         var margin = WebSwitchMargin.For(settings, comparison.CurrentMs);
+        var verdict = comparison.Clears(margin, settings.JitterFactor) ? "Pass"
+            : comparison.PrefersMonthly(settings) ? "MonthlyPreview" : "Miss";
         txtPreview.Text = string.Format(AutoE2ePlan.Text("Preview"), comparison.AdjustedGain(settings.JitterFactor),
-            comparison.LiveGain, margin.RequiredMs, AutoE2ePlan.Text(comparison.Clears(margin, settings.JitterFactor) ? "Pass" : "Miss"));
+            comparison.LiveGain, margin.RequiredMs, AutoE2ePlan.Text(verdict));
     }
 }

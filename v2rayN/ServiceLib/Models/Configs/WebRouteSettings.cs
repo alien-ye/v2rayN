@@ -3,6 +3,7 @@ namespace ServiceLib.Models.Configs;
 [Serializable]
 public sealed record WebRouteSettings
 {
+    public int MonthlyBonusMs { get; init; } = 5;
     public int MinimumMs { get; init; } = 15;
     public int MaximumMs { get; init; } = 80;
     public int StaleMinutes { get; init; } = 30;
@@ -18,7 +19,8 @@ public sealed record WebRouteSettings
     public int IntervalMinutes { get; init; } = 5;
 
     [JsonIgnore]
-    public bool IsValid => MinimumMs is >= 1 and <= 1000 && MaximumMs >= MinimumMs && MaximumMs <= 1000
+    public bool IsValid => MonthlyBonusMs is >= 0 and <= 15
+        && MinimumMs is >= 1 and <= 1000 && MaximumMs >= MinimumMs && MaximumMs <= 1000
         && StaleMinutes is >= 5 and <= 180 && ReserveJitterMs is >= 10 and <= 500
         && SamplePenaltyMs is >= 0 and <= 200 && TimeoutSeconds is >= 2 and <= 10
         && DegradedPercent is >= 20 and <= 200 && GainPercent is >= 0 and <= 50

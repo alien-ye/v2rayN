@@ -2044,10 +2044,10 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>E2E pools</value>
   </data>
   <data name="E2ePoolFilter" xml:space="preserve">
-    <value>Filter by name or pool</value>
+    <value>Filter node, subscription, group or pool</value>
   </data>
   <data name="E2ePoolHelp" xml:space="preserve">
-    <value>Lower scores are better. Ranking uses time-slot or overall history, jitter and sample count. Stale and unstable routes can requalify after a new probe.</value>
+    <value>Monthly scores include the preference. Lower scores are better. Ranking uses time-slot or overall history, jitter and sample count. Stale and unstable routes can requalify after a new probe.</value>
   </data>
   <data name="E2ePoolEmpty" xml:space="preserve">
     <value>Activate an automatic E2E group and wait for the first batch.</value>
@@ -2207,5 +2207,20 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   </data>
   <data name="E2eDeadline" xml:space="preserve">
     <value>Probe timeout</value>
+  </data>
+  <data name="E2eColumnSubscription" xml:space="preserve">
+    <value>Subscription</value>
+  </data>
+  <data name="E2eColumnPolicyGroup" xml:space="preserve">
+    <value>Policy group</value>
+  </data>
+  <data name="E2eMonthlyBonusMs" xml:space="preserve">
+    <value>Monthly bonus ms (0–15)</value>
+  </data>
+  <data name="E2eMonthlyPreview" xml:space="preserve">
+    <value>Monthly preference</value>
+  </data>
+  <data name="E2eMonthlyTie" xml:space="preserve">
+    <value>Monthly preference · both costs within +{0} ms · candidate minus current (adjusted / live) {1:0.0} / {2:0.0} ms</value>
   </data>
 </root>

@@ -50,6 +50,7 @@ public static class WebRouteLog
             WebRouteReason.BelowMargin => Text("ReasonBelowMargin"),
             WebRouteReason.Pending => Text("ReasonPending", decision.Wins, decision.RequiredWins),
             WebRouteReason.Confirmed => Text("ReasonConfirmed", decision.Wins),
+            WebRouteReason.CrossCheckFailover => Text("CrossCheckFailover"),
             WebRouteReason.Failover => Text("ReasonFailover"),
             _ => throw new ArgumentOutOfRangeException(nameof(decision))
         };

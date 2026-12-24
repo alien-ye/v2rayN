@@ -83,7 +83,7 @@ public static class E2eSpeedtestService
             if (route == active && !timing.Success && !timing.SoftFailure)
             {
                 // Confirm a failure on a fresh connection before interrupting a healthy route.
-                timing = await probe(route, token);
+                timing = (await probe(route, token)) with { Retried = true };
             }
             results[i] = new E2eResult(route, timing) { JitterWeight = jitterWeight };
         });

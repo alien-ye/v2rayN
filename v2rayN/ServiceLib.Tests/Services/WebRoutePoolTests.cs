@@ -348,6 +348,67 @@ public class WebRoutePoolTests
     }
 
     [Test]
+    [Arguments("A", CrossCheckResult.Healthy)]
+    [Arguments("FFA", CrossCheckResult.Inconclusive)]
+    [Arguments("R", CrossCheckResult.Inconclusive)]
+    [Arguments("FAR", CrossCheckResult.Inconclusive)]
+    [Arguments("FAA", CrossCheckResult.Recovered)]
+    [Arguments("FAF", CrossCheckResult.Failover)]
+    public async Task CrossCheck_RequiresVerifiedBackupAndTwoConnectionFailures(string sequence, CrossCheckResult expected)
+    {
+        var active = new E2eResult(Route(1, 200), new(200, 200));
+        var backup = new E2eResult(Route(2, 300), new(300, 300));
+        var decision = new WebRoutePolicy().Choose(active, [active, backup], Now);
+        List<E2eRoute> checkedRoutes = [];
+        var result = await WebRouteCrossCheck.CheckAsync(decision, true, "https://example.test/generate_204",
+            (route, _) =>
+            {
+                checkedRoutes.Add(route);
+                return Task.FromResult(sequence[checkedRoutes.Count - 1] switch
+                {
+                    'A' => CrossCheckProbe.NoContent,
+                    'R' => CrossCheckProbe.UnexpectedResponse,
+                    _ => CrossCheckProbe.ConnectionFailed,
+                });
+            }, default);
+        await result.Should().BeEqualTo(expected);
+        await checkedRoutes[0].Should().BeEqualTo(active.Route);
+        if (checkedRoutes.Count > 1)
+        {
+            await checkedRoutes[1].Should().BeEqualTo(backup.Route);
+        }
+        if (checkedRoutes.Count > 2)
+        {
+            await checkedRoutes[2].Should().BeEqualTo(active.Route);
+        }
+        await active.Route.History.Samples.Should().BeEqualTo(1);
+    }
+
+    [Test]
+    public async Task CrossCheck_SkipsNormalRoundsAndDuplicateTargetsButChecksRecoveredRoutes()
+    {
+        var active = new E2eResult(Route(1, 200), new(200, 200));
+        var policy = new WebRoutePolicy();
+        var normal = policy.Choose(active, [active], Now);
+        const string primary = "https://example.test/generate_204";
+        var calls = 0;
+        Task<CrossCheckProbe> Probe(E2eRoute route, CancellationToken ct)
+        {
+            calls++;
+            return Task.FromResult(CrossCheckProbe.NoContent);
+        }
+        await WebRouteCrossCheck.CheckAsync(normal, false, primary, Probe, default);
+        await WebRouteCrossCheck.CheckAsync(normal, true, WebRouteCrossCheck.Target, Probe, default);
+        await calls.Should().BeEqualTo(0);
+        var samples = await E2eSpeedtestService.MeasureAsync([active.Route], Now,
+            (_, _) => Task.FromResult(++calls == 1 ? default : new WebTiming(200, 200)), default, active.Route);
+        var decision = policy.Choose(samples.Single(), samples, Now);
+        var result = await WebRouteCrossCheck.CheckAsync(decision, false, primary, Probe, default);
+        await calls.Should().BeEqualTo(3);
+        await result.Should().BeEqualTo(CrossCheckResult.Healthy);
+    }
+
+    [Test]
     [Arguments(429)]
     [Arguments(503)]
     public async Task BusyTarget_ShouldNotRefreshHistoryOrPenalizeRoute(int status)

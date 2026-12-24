@@ -2241,4 +2241,16 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eProbeTarget" xml:space="preserve">
     <value>Probe target</value>
   </data>
+  <data name="E2eCrossCheckHealthy" xml:space="preserve">
+    <value>Current route returned 204</value>
+  </data>
+  <data name="E2eCrossCheckRecovered" xml:space="preserve">
+    <value>Current route recovered on retry</value>
+  </data>
+  <data name="E2eCrossCheckInconclusive" xml:space="preserve">
+    <value>No verified difference, no additional switch</value>
+  </data>
+  <data name="E2eCrossCheckFailover" xml:space="preserve">
+    <value>Current route failed twice on Cloudflare, backup passed both targets</value>
+  </data>
 </root>

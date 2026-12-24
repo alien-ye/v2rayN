@@ -2233,4 +2233,16 @@
   <data name="E2eProbeTarget" xml:space="preserve">
     <value>探测目标</value>
   </data>
+  <data name="E2eCrossCheckHealthy" xml:space="preserve">
+    <value>当前线路返回 204</value>
+  </data>
+  <data name="E2eCrossCheckRecovered" xml:space="preserve">
+    <value>当前线路重试恢复</value>
+  </data>
+  <data name="E2eCrossCheckInconclusive" xml:space="preserve">
+    <value>未确认线路差异，不据此切换</value>
+  </data>
+  <data name="E2eCrossCheckFailover" xml:space="preserve">
+    <value>当前线路访问 Cloudflare 两次建连失败，备用线路两个目标均通过</value>
+  </data>
 </root>

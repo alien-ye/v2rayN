@@ -9,6 +9,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 
     private readonly WebRouteFailureMonitor _failures = new();
     private volatile string? _activeTag;
+    private string? _burstTag;
 
     internal void ObserveCoreLine(string line)
     {
@@ -26,6 +27,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
         if (_failures.ShouldRecheck(tag, _activeTag, Environment.TickCount64))
         {
+            Interlocked.Exchange(ref _burstTag, tag);
             lock (_changed)
             {
                 WakeWorker();
@@ -149,6 +151,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         _profiles ??= await E2eProfileMap.CreateAsync(plan.Fronts.Append(plan.Exit));
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
             ECoreType.sing_box, local, ct, _profiles, plan.Sources);
+        var burst = Interlocked.Exchange(ref _burstTag, null) == current;
         var active = routes.Single(r => plan.Tag(r.Front) == current);
         _building = routes.Count > E2eSpeedtestService.ProbeLimit && !_policy.AwaitingConfirmation
             && routes.Any(r => r.LastProbe == 0);
@@ -163,9 +166,16 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
         var previous = results.Single(r => r.Route == active);
         var decision = _policy.Choose(previous, results, now, _building);
+        var crossCheck = await WebRouteCrossCheck.CheckAsync(decision, burst, settings.SpeedPingTestUrl,
+            (route, token) => ViaRouteAsync(route, WebRouteCrossCheck.ProbeAsync, token), ct);
+        if (crossCheck == CrossCheckResult.Failover)
+        {
+            var backup = decision.Ranked.First(r => r.Route != active && r.Timing.Success);
+            decision = new(previous, backup, decision.Ranked, WebRouteReason.CrossCheckFailover);
+        }
         var next = decision.Selected;
         WebPageResult? page = null;
-        if (!_building && next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
+        if (crossCheck == CrossCheckResult.Skipped && !_building && next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
             && _page.Candidate(previous, results, now) is { } other)
         {
             // Sequential requests avoid measuring competition on the shared exit.
@@ -221,6 +231,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 results.Count(r => r.Timing.HttpStatus == 503), results.Count(r => r.Timing.HttpStatus == 429))
             + (results.Any(r => r.Timing.ProxyStatus > 0)
                 ? $" · {AutoE2ePlan.Text("ProxyHandshake")} × {results.Count(r => r.Timing.ProxyStatus > 0)}" : "")
+            + (crossCheck is CrossCheckResult.Skipped or CrossCheckResult.Failover ? "" : Environment.NewLine + "    Cloudflare · "
+                + AutoE2ePlan.Text("CrossCheck" + crossCheck))
             + (details.Length == 0 ? "" : Environment.NewLine + "    " + AutoE2ePlan.Text("FailedRoutes") + " · " + details));
     }
 

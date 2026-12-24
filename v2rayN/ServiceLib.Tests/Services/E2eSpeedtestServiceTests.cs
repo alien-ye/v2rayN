@@ -142,6 +142,19 @@ public class E2eSpeedtestServiceTests
     }
 
     [Test]
+    [Arguments(204, CrossCheckProbe.NoContent)]
+    [Arguments(200, CrossCheckProbe.UnexpectedResponse)]
+    [Arguments(503, CrossCheckProbe.UnexpectedResponse)]
+    public async Task CrossCheck_SendsOneGetWithoutReadingBody(int status, CrossCheckProbe expected)
+    {
+        var handler = new Handler((HttpStatusCode)status);
+        using var client = new HttpClient(handler);
+        var result = await WebRouteCrossCheck.ProbeAsync(client, default);
+        await result.Should().BeEqualTo(expected);
+        await handler.Requests.Single().Should().BeEqualTo(HttpMethod.Get);
+    }
+
+    [Test]
     [Arguments("generate_204", 204, "GET", true)]
     [Arguments("generate_204", 200, "GET", false)]
     [Arguments("ping", 200, "HEAD", true)]

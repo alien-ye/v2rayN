@@ -4,6 +4,7 @@ namespace ServiceLib.Services;
 // lightweight requests. Only the first and one follow-up are actually sent.
 public readonly record struct WebTiming(int FirstMs, int RepeatMs, int HttpStatus = 0, bool TimedOut = false, int ProxyStatus = 0)
 {
+    public bool Retried { get; init; }
     public bool SoftFailure => ProxyStatus == 0 && HttpStatus is 429 or 503;
     public bool Success => FirstMs > 0 && RepeatMs > 0 && !TimedOut && HttpStatus == 0 && ProxyStatus == 0;
     public double Cost => Success ? (0.2 * FirstMs) + (0.8 * RepeatMs) : 0;
@@ -30,7 +31,8 @@ public enum WebRouteReason
     BelowMargin,
     Pending,
     Confirmed,
-    Failover
+    Failover,
+    CrossCheckFailover
 }
 
 public record WebSwitchMargin(int MinimumMs, int MaximumMs, double GainPercent, double RelativeMs)

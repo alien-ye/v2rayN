@@ -17,6 +17,25 @@ public class E2eRouteHistory
     public double JitterMs { get; set; }
     public string Window { get; set; } = "[]";
 
+    // Persist business failures separately. A successful synthetic check must not
+    // undo this backoff, including when a three-hour period changes.
+    public long LastBusinessTrip { get; set; }
+    public int BusinessTrips { get; set; }
+    public long BusinessRetryAt { get; set; }
+
+    public int Trip(long now, WebCircuitSettings settings)
+    {
+        if (now - LastBusinessTrip > 48 * 3600)
+        {
+            BusinessTrips = 0;
+        }
+        LastBusinessTrip = now;
+        BusinessTrips = Math.Clamp(BusinessTrips + 1, 1, 13);
+        var minutes = Math.Min(settings.MaxCooldownMinutes, settings.CooldownMinutes << (BusinessTrips - 1));
+        BusinessRetryAt = now + 60L * minutes;
+        return minutes;
+    }
+
     public void Record(long now, double cost, bool slow, bool timedOut = false)
     {
         var success = cost > 0;

@@ -103,6 +103,7 @@ public partial class E2ePoolsWindow
         int Number(string key) => int.TryParse(_fields[key].Text, out var value) ? value : -1;
         return new()
         {
+            CircuitBreaker = CoreManager.Instance.E2eSettings.CircuitBreaker,
             MonthlyBonusMs = Number("MonthlyBonusMs"),
             MinimumMs = Number("MinimumMs"),
             MaximumMs = Number("MaximumMs"),

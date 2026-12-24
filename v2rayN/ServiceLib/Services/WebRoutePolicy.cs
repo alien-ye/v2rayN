@@ -32,6 +32,9 @@ public enum WebRouteReason
     Pending,
     Confirmed,
     Failover,
+    BusinessFailover,
+    BusinessUnverified,
+    SharedFailure,
     CrossCheckFailover
 }
 
@@ -271,7 +274,7 @@ public sealed class WebRoutePolicy
         if (rescue)
         {
             // During an outage, try a previously working backup even if it is still cooling.
-            Add(routes.Where(r => r != active && r.RetryAt > now)
+            Add(routes.Where(r => r != active && r.RetryAt > now && (r.Overall?.BusinessRetryAt ?? 0) <= now)
                 .OrderBy(r => r.History.LastProbe).ThenBy(r => r.Estimate), 1);
         }
         Add(leaders, LeaderLimit);

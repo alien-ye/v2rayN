@@ -2245,4 +2245,19 @@
   <data name="E2eCrossCheckFailover" xml:space="preserve">
     <value>当前线路访问 Cloudflare 两次建连失败，备用线路两个目标均通过</value>
   </data>
+  <data name="E2eBusinessFailover" xml:space="preserve">
+    <value>业务故障熔断，备用线路双目标验证通过</value>
+  </data>
+  <data name="E2eBusinessUnverified" xml:space="preserve">
+    <value>业务错误达到门槛，暂无双目标验证通过的备选</value>
+  </data>
+  <data name="E2eSharedFailure" xml:space="preserve">
+    <value>切换后再次出现跨目标错误，疑似公共故障，暂停连续切换</value>
+  </data>
+  <data name="E2eBusinessEvidence" xml:space="preserve">
+    <value>业务错误 {0} 次 · 不同目标 {1} 个 · 本轮熔断冷却 {2} 分钟</value>
+  </data>
+  <data name="E2eUsageFailed" xml:space="preserve">
+    <value>无法写入 e2e-usage.jsonl，自动选路继续运行。</value>
+  </data>
 </root>

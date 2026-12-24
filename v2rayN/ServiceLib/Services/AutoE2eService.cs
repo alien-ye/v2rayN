@@ -8,6 +8,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     private readonly ConcurrentDictionary<string, TaskCompletionSource<int>> _probing = new();
 
     private readonly WebRouteFailureMonitor _failures = new();
+    private readonly WebRouteUsage _usage = new(plan, Utils.GetConfigPath(WebRouteUsage.FileName), report);
     private volatile string? _activeTag;
     private string? _burstTag;
 
@@ -17,7 +18,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         {
             return;
         }
-        if (_probing.TryGetValue(tag, out var signal)
+        if (status != 0 && _probing.TryGetValue(tag, out var signal)
             && Uri.TryCreate(settings.SpeedPingTestUrl, UriKind.Absolute, out var uri)
             && line.Contains($"open connection to {uri.IdnHost}:{uri.Port} using outbound/shadowsocks[{tag}]",
                 StringComparison.OrdinalIgnoreCase))
@@ -25,7 +26,17 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             signal.TrySetResult(status);
             return;
         }
-        if (_failures.ShouldRecheck(tag, _activeTag, Environment.TickCount64))
+        if (tag != _activeTag)
+        {
+            return;
+        }
+        var primary = Uri.TryCreate(settings.SpeedPingTestUrl, UriKind.Absolute, out var target) ? target.IdnHost : null;
+        var destination = WebRouteFailureMonitor.Destination(line, primary);
+        if (destination == null && line.Contains("open connection to ", StringComparison.Ordinal))
+        {
+            return;
+        }
+        if (_failures.ShouldRecheck(tag, _activeTag, Environment.TickCount64, destination))
         {
             Interlocked.Exchange(ref _burstTag, tag);
             lock (_changed)
@@ -60,6 +71,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         if (options.IsValid && options != _requested)
         {
             _requested = options;
+            _failures.Configure(options.CircuitBreaker);
             WakeWorker();
         }
     }
@@ -75,6 +87,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 
     public async Task RunAsync(CancellationToken ct)
     {
+        _failures.Configure(_requested.CircuitBreaker);
         using var api = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             Timeout = TimeSpan.FromSeconds(5)
@@ -117,7 +130,34 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 outageRetry = !outageRetry && _unreachable;
                 var seconds = outageRetry ? 30 : _policy.AwaitingConfirmation
                     ? _round.ConfirmSeconds : _round.IntervalMinutes * 60;
-                await _changed.WaitAsync(TimeSpan.FromSeconds(seconds), ct);
+                // Observe manual selector changes independently of the probe interval.
+                var until = Environment.TickCount64 + seconds * 1000L;
+                while (true)
+                {
+                    var remaining = until - Environment.TickCount64;
+                    if (remaining <= 0)
+                    {
+                        break;
+                    }
+                    if (await _changed.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(5000L, remaining)), ct)
+                        || remaining <= 5000)
+                    {
+                        break;
+                    }
+                    try
+                    {
+                        var before = _activeTag;
+                        if (await ReadActiveAsync(api, ct) != before)
+                        {
+                            break;
+                        }
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested)
+                    {
+                        _usage.Observe(null, "ControllerUnavailable");
+                        break;
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -128,13 +168,32 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         {
             Logging.SaveLog(nameof(AutoE2eService), ex);
         }
+        finally
+        {
+            _usage.Observe(null, ct.IsCancellationRequested ? "MonitorStopped" : "MonitorError");
+        }
     }
 
-    private async Task<string> ReadActiveAsync(HttpClient api, CancellationToken ct)
+    private async Task<string> ReadActiveAsync(HttpClient api, CancellationToken ct, string? expected = null,
+        WebRouteDecision? decision = null, WebFailureEvidence evidence = default, int minutes = 0, bool pageSwitch = false)
     {
         var selector = await api.GetFromJsonAsync<JsonObject>(_selectorUrl, ct);
         var tag = selector?["now"]?.GetValue<string>() ?? throw new InvalidDataException();
-        _activeTag = tag;
+        if (tag == expected && decision != null)
+        {
+            var reason = pageSwitch ? "PageComparison"
+                : decision.MonthlyBonusMs > 0 ? "MonthlyPreference" : decision.Reason.ToString();
+            _usage.Observe(tag, reason, evidence, minutes, decision);
+        }
+        else
+        {
+            _usage.Observe(tag);
+        }
+        if (_activeTag != tag)
+        {
+            _failures.Select(tag, tag == expected && minutes > 0 ? Environment.TickCount64 : null);
+            _activeTag = tag;
+        }
         return tag;
     }
 
@@ -155,6 +214,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var active = routes.Single(r => plan.Tag(r.Front) == current);
         _building = routes.Count > E2eSpeedtestService.ProbeLimit && !_policy.AwaitingConfirmation
             && routes.Any(r => r.LastProbe == 0);
+        var initialEvidence = _failures.Snapshot(Environment.TickCount64);
         var followUp = _policy.Holding(now) ? null : _page.FollowUp(active, now);
         var selected = _policy.Select(routes, now, active, _unreachable, followUp);
         var results = await E2eSpeedtestService.MeasureAsync(selected, now, ProbeAsync, ct, active, _round.JitterFactor);
@@ -166,8 +226,16 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
         var previous = results.Single(r => r.Route == active);
         var decision = _policy.Choose(previous, results, now, _building);
-        var crossCheck = await WebRouteCrossCheck.CheckAsync(decision, burst, settings.SpeedPingTestUrl,
-            (route, token) => ViaRouteAsync(route, WebRouteCrossCheck.ProbeAsync, token), ct);
+        var evidence = _failures.Snapshot(Environment.TickCount64);
+        if (initialEvidence.Tripped && !evidence.Tripped)
+        {
+            evidence = initialEvidence;
+        }
+        Task<CrossCheckProbe> Check(E2eRoute route, CancellationToken token) =>
+            ViaRouteAsync(route, WebRouteCrossCheck.ProbeAsync, token);
+        decision = await WebRouteFailureMonitor.VerifyAsync(decision, evidence, settings.SpeedPingTestUrl, Check, ct);
+        var crossCheck = evidence.Tripped ? CrossCheckResult.Skipped
+            : await WebRouteCrossCheck.CheckAsync(decision, burst, settings.SpeedPingTestUrl, Check, ct);
         if (crossCheck == CrossCheckResult.Failover)
         {
             var backup = decision.Ranked.First(r => r.Route != active && r.Timing.Success);
@@ -175,7 +243,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
         var next = decision.Selected;
         WebPageResult? page = null;
-        if (crossCheck == CrossCheckResult.Skipped && !_building && next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
+        if (!evidence.Tripped && crossCheck == CrossCheckResult.Skipped && !_building && next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
             && _page.Candidate(previous, results, now) is { } other)
         {
             // Sequential requests avoid measuring competition on the shared exit.
@@ -188,6 +256,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 decision = decision with { Selected = next };
             }
         }
+        var cooldownMinutes = 0;
         var changed = next != previous;
         if (changed)
         {
@@ -204,11 +273,19 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             var name = plan.Tag(next.Route.Front);
             using var response = await api.PutAsJsonAsync(_selectorUrl, new { name }, ct);
             response.EnsureSuccessStatusCode();
-            if (await ReadActiveAsync(api, ct) != name)
+            if (evidence.Tripped && active.Overall != null)
+            {
+                cooldownMinutes = active.Overall.Trip(DateTimeOffset.Now.ToUnixTimeSeconds(), _round.CircuitBreaker);
+            }
+            if (await ReadActiveAsync(api, ct, name, decision, evidence, cooldownMinutes, page?.Switch == true) != name)
             {
                 throw new InvalidDataException();
             }
-            _policy.Switched(now);
+            _policy.Switched(DateTimeOffset.Now.ToUnixTimeSeconds());
+            if (cooldownMinutes > 0)
+            {
+                await SQLiteHelper.Instance.ReplaceAsync(active.Overall!);
+            }
         }
 
         var pools = WebRoutePolicy.Pools(routes, next.Route, now, _round);
@@ -233,6 +310,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 ? $" · {AutoE2ePlan.Text("ProxyHandshake")} × {results.Count(r => r.Timing.ProxyStatus > 0)}" : "")
             + (crossCheck is CrossCheckResult.Skipped or CrossCheckResult.Failover ? "" : Environment.NewLine + "    Cloudflare · "
                 + AutoE2ePlan.Text("CrossCheck" + crossCheck))
+            + (evidence.Tripped ? Environment.NewLine + "    " + string.Format(AutoE2ePlan.Text("BusinessEvidence"),
+                evidence.Errors, evidence.Targets, cooldownMinutes) : "")
             + (details.Length == 0 ? "" : Environment.NewLine + "    " + AutoE2ePlan.Text("FailedRoutes") + " · " + details));
     }
 

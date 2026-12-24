@@ -5,7 +5,7 @@ public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eR
     public WebRouteSource Source { get; init; } = WebRouteSource.Unknown;
     public E2eRouteHistory? Overall { get; init; }
     // Connectivity failures carry across time slots. Congestion stays local to its slot.
-    public long RetryAt => Math.Max(History.RetryAt, Overall?.RetryAt ?? 0);
+    public long RetryAt => Math.Max(History.RetryAt, Math.Max(Overall?.RetryAt ?? 0, Overall?.BusinessRetryAt ?? 0));
     public E2eRouteHistory Statistics => History.Samples > 0 ? History : Overall ?? History;
     public double Estimate => Statistics.Cost();
     public double RankCost(WebRouteSettings settings) => !double.IsFinite(Estimate) ? double.PositiveInfinity
@@ -106,6 +106,10 @@ public static class E2eSpeedtestService
                     overall.LastProbe = now;
                 }
                 continue;
+            }
+            if (result.Route.Overall is { BusinessRetryAt: > 0 } history && history.BusinessRetryAt <= now)
+            {
+                history.BusinessRetryAt = 0;
             }
             var cost = result.Timing.Cost;
             var slow = cost > Math.Max(reference * 1.65, reference + 60);

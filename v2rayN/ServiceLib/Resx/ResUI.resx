@@ -2253,4 +2253,19 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eCrossCheckFailover" xml:space="preserve">
     <value>Current route failed twice on Cloudflare, backup passed both targets</value>
   </data>
+  <data name="E2eBusinessFailover" xml:space="preserve">
+    <value>Business errors exceeded the limit, backup passed both checks</value>
+  </data>
+  <data name="E2eBusinessUnverified" xml:space="preserve">
+    <value>Business errors exceeded the limit, no dual-verified backup</value>
+  </data>
+  <data name="E2eSharedFailure" xml:space="preserve">
+    <value>Repeated errors after switching, possible shared outage. Pausing forced switches</value>
+  </data>
+  <data name="E2eBusinessEvidence" xml:space="preserve">
+    <value>Business errors {0} · distinct targets {1} · cooldown {2} min</value>
+  </data>
+  <data name="E2eUsageFailed" xml:space="preserve">
+    <value>Cannot append e2e-usage.jsonl. Route selection continues.</value>
+  </data>
 </root>

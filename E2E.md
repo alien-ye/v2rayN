@@ -60,6 +60,47 @@ Automatic mode creates `guiConfigs/e2e-routing.json` alongside the active `guiNC
 
 To try a fixed 40 ms margin, set `MinimumMs` and `MaximumMs` to 40 and `GainPercent` to 0. Leave other keys unchanged.
 
+## Business failures and selection history
+
+The optional `CircuitBreaker` object inside `guiConfigs/e2e-routing.json` uses these defaults. Existing files work without edits. Save from the pools panel once to emit these keys. Edit them in JSON while automatic routing is running.
+
+```json
+{
+  "CircuitBreaker": {
+    "Enabled": true,
+    "BurstSeconds": 15,
+    "BurstErrors": 3,
+    "RecheckSeconds": 60,
+    "WindowSeconds": 60,
+    "Errors": 5,
+    "DistinctTargets": 3,
+    "SharedGuardSeconds": 120,
+    "CooldownMinutes": 15,
+    "MaxCooldownMinutes": 2880
+  }
+}
+```
+
+| Field | Range | Effect |
+| --- | --- | --- |
+| Enabled | boolean | Enable forced switching from business errors. Early checks still run when disabled. |
+| BurstSeconds / BurstErrors | 1–300 / 2–100 | Early check trigger. |
+| RecheckSeconds | 5–600 | Rate limit for each trigger. The circuit may wake a second check during burst throttling. |
+| WindowSeconds / Errors | 5–600 / 2–500 | Rolling interval and minimum connection error count. |
+| DistinctTargets | 2–Errors | Minimum distinct hostnames or IPs, ignoring ports and case. |
+| SharedGuardSeconds | 10–3600 | Suppress another forced switch after a trip. Confirmed primary failure can still fail over. |
+| CooldownMinutes / MaxCooldownMinutes | 1–2880 / CooldownMinutes–2880 | Per-route exponential backoff, doubled on repeat trips within 48 hours. Changes apply to future trips. |
+
+Only matching core output for the active Shadowsocks tag contributes. The desktop process must capture the core errors. The rule recognizes outbound setup 429/503 and explicit TCP dial timeouts or refusals. A packet error without a destination can prompt a check but cannot trip the circuit. Primary, Cloudflare 204 and small-resource probe hosts are excluded. Destination hashes stay in a bounded in-memory window of up to 4096 failures. The core error line does not identify the inbound. This is a proxy for business connection failures and cannot count application HTTP errors or distinguish all retries.
+
+A trip can override a healthy primary score and the minimum hold. The best successful primary alternative must also return 204 from the separate Cloudflare check. A shared failure guard prevents repeated forced switches. The regular confirmed primary failover still works independently. The old route enters persistent cooldown only after selector confirmation. A restart resets the short error window and guard.
+
+自动策略运行时，在已有 JSON 顶层增加 `CircuitBreaker`。未填写时沿用默认值。先复测，跨目标错误达标后验证备用，成功切换才冷却旧线路。检查公共故障时暂缓连续熔断。保留原有主探测故障转移。旧版不识别新字段，回滚时恢复原 JSON。
+
+### Local usage journal
+
+`guiConfigs/e2e-usage.jsonl` appends one JSON event per line. Start opens a segment. Switch closes From and opens To, Stop closes From. At and Since include the local offset. DurationMs measures elapsed selector time for From, including idle time. It cannot measure transferred bytes or existing connections on the previous route. Reason distinguishes confirmed latency, degraded performance, monthly preference, page comparison, primary failure, cross-check, business failure and observed external changes. The worker samples the selector about every five seconds while waiting. Changes between observations can be missed. Checkpoint records cumulative elapsed time every minute when observed. Group by Session and Since, prefer the closing Switch or Stop, and use only the last checkpoint if a crash leaves a segment open. Never add checkpoints together. Node, subscription, group and exit labels are local private data. No access destinations, raw errors or credentials are logged. Archive or remove older logs when the client is closed.
+
 ## What gets measured
 
 - The normal probe sends two requests through one HTTP client per route. The first includes connection setup. The second can reuse the connection if the server keeps it open. The default client deadline is five seconds for the pair. A retry has its own deadline. Core log durations may exceed this deadline. Use an HTTPS latency URL ending in 204 that returns HTTP 204. Other paths use HEAD and require a successful response. Redirects are disabled. Neither request reads a response body.

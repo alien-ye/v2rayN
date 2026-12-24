@@ -273,6 +273,81 @@ public class WebRoutePoolTests
     }
 
     [Test]
+    [Arguments(503)]
+    [Arguments(429)]
+    public async Task ProxyHandshakeFailure_RetriesAndFailsOverDespiteHold(int status)
+    {
+        var active = Route(1, 200);
+        var backup = Route(2, 300);
+        var calls = 0;
+        var results = await E2eSpeedtestService.MeasureAsync([active, backup], Now,
+            (route, _) =>
+            {
+                if (route == active)
+                {
+                    calls++;
+                    return Task.FromResult(new WebTiming(0, 0, ProxyStatus: status));
+                }
+                return Task.FromResult(new WebTiming(300, 300));
+            }, default, active);
+        var policy = new WebRoutePolicy();
+        policy.Switched(Now - 1);
+        var decision = policy.Choose(results.Single(r => r.Route == active), results, Now);
+        await calls.Should().BeEqualTo(2);
+        await decision.Reason.Should().BeEqualTo(WebRouteReason.Failover);
+        await decision.Selected.Route.Should().BeEqualTo(backup);
+        await active.History.Strikes.Should().BeEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ProxyHandshakeFailure_NoSwitchOnRecoveryOrSharedOutage(bool recover)
+    {
+        var active = Route(1, 200);
+        var backup = Route(2, 300);
+        var calls = 0;
+        var results = await E2eSpeedtestService.MeasureAsync([active, backup], Now,
+            (route, _) => Task.FromResult(route == active && ++calls == 2 && recover
+                ? new WebTiming(200, 200) : new WebTiming(0, 0, ProxyStatus: 503)), default, active);
+        var decision = new WebRoutePolicy().Choose(results.Single(r => r.Route == active), results, Now);
+        await calls.Should().BeEqualTo(2);
+        await decision.Selected.Route.Should().BeEqualTo(active);
+        await decision.Reason.Should().BeEqualTo(recover ? WebRouteReason.OnlySuccess : WebRouteReason.AllFailed);
+        await active.History.Strikes.Should().BeEqualTo(0);
+    }
+
+    [Test]
+    public async Task CoreErrors_CheckOnlyTheActiveRouteAndThrottleBursts()
+    {
+        const string tag = "e2e-0123456789ABCDEF";
+        const string suffix = $"using outbound/shadowsocks[{tag}]: unexpected HTTP response status: ";
+        foreach (var prefix in new[] { "open connection to test.example:443 ", "listen packet connection using  " })
+        {
+            var parsed = WebRouteFailureMonitor.TryParse(prefix + suffix + "503", out var name, out var code);
+            await parsed.Should().BeTrue();
+            await name.Should().BeEqualTo(tag);
+            await code.Should().BeEqualTo(503);
+        }
+        await WebRouteFailureMonitor.TryParse(suffix + "429", out _, out _).Should().BeTrue();
+        await WebRouteFailureMonitor.TryParse(suffix + "5030", out _, out _).Should().BeFalse();
+        await WebRouteFailureMonitor.TryParse("HTTP 503", out _, out _).Should().BeFalse();
+        var monitor = new WebRouteFailureMonitor();
+        await monitor.ShouldRecheck(tag, tag, 0).Should().BeFalse();
+        await monitor.ShouldRecheck(tag, tag, 16000).Should().BeFalse();
+        await monitor.ShouldRecheck("other", tag, 17000).Should().BeFalse();
+        await monitor.ShouldRecheck(tag, tag, 18000).Should().BeFalse();
+        await monitor.ShouldRecheck(tag, tag, 19000).Should().BeTrue();
+        for (var i = 0; i < 5; i++)
+        {
+            await monitor.ShouldRecheck(tag, tag, 20000 + i).Should().BeFalse();
+        }
+        await monitor.ShouldRecheck(tag, tag, 79000).Should().BeFalse();
+        await monitor.ShouldRecheck(tag, tag, 80000).Should().BeFalse();
+        await monitor.ShouldRecheck(tag, tag, 81000).Should().BeTrue();
+    }
+
+    [Test]
     [Arguments(429)]
     [Arguments(503)]
     public async Task BusyTarget_ShouldNotRefreshHistoryOrPenalizeRoute(int status)

@@ -2114,7 +2114,7 @@
     <value>连续劣化，跳过保持期，比例门槛减半</value>
   </data>
   <data name="E2eProbeErrors" xml:space="preserve">
-    <value>单次探测上限 {0} 秒 · 最终超时 {1} · 503 共 {2} · 429 共 {3}</value>
+    <value>单次探测上限 {0} 秒 · 最终超时 {1} · 探测目标 503 共 {2} · 429 共 {3}</value>
   </data>
   <data name="E2eTuning" xml:space="preserve">
     <value>自动选路参数（全局生效）</value>
@@ -2226,5 +2226,11 @@
   </data>
   <data name="ClashImportFailed" xml:space="preserve">
     <value>没有可导入的 Clash 节点，已保留原有配置。</value>
+  </data>
+  <data name="E2eProxyHandshake" xml:space="preserve">
+    <value>代理建连</value>
+  </data>
+  <data name="E2eProbeTarget" xml:space="preserve">
+    <value>探测目标</value>
   </data>
 </root>

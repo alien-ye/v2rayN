@@ -7,30 +7,37 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 {
     private readonly ConcurrentDictionary<string, TaskCompletionSource<int>> _probing = new();
 
-    // A failed proxy handshake can surface as EOF on the SOCKS side. Only
-    // correlate explicit busy responses for this probe host and in-flight tag.
+    private readonly WebRouteFailureMonitor _failures = new();
+    private volatile string? _activeTag;
+
     internal void ObserveCoreLine(string line)
     {
-        if (_probing.IsEmpty || !line.Contains("unexpected HTTP response status:", StringComparison.Ordinal)
-            || !Uri.TryCreate(settings.SpeedPingTestUrl, UriKind.Absolute, out var uri))
+        if (!WebRouteFailureMonitor.TryParse(line, out var tag, out var status))
         {
             return;
         }
-        var prefix = $"open connection to {uri.IdnHost}:{uri.Port} using outbound/shadowsocks[";
-        var start = line.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
-        if (start < 0)
+        if (_probing.TryGetValue(tag, out var signal)
+            && Uri.TryCreate(settings.SpeedPingTestUrl, UriKind.Absolute, out var uri)
+            && line.Contains($"open connection to {uri.IdnHost}:{uri.Port} using outbound/shadowsocks[{tag}]",
+                StringComparison.OrdinalIgnoreCase))
         {
+            signal.TrySetResult(status);
             return;
         }
-        start += prefix.Length;
-        var end = line.IndexOf(']', start);
-        if (end > start && _probing.TryGetValue(line[start..end], out var signal))
+        if (_failures.ShouldRecheck(tag, _activeTag, Environment.TickCount64))
         {
-            var message = line[(end + 1)..].Trim();
-            if (message is ": unexpected HTTP response status: 503" or ": unexpected HTTP response status: 429")
+            lock (_changed)
             {
-                signal.TrySetResult(message.EndsWith("503", StringComparison.Ordinal) ? 503 : 429);
+                WakeWorker();
             }
+        }
+    }
+
+    private void WakeWorker()
+    {
+        if (_changed.CurrentCount == 0)
+        {
+            _changed.Release();
         }
     }
 
@@ -51,10 +58,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         if (options.IsValid && options != _requested)
         {
             _requested = options;
-            if (_changed.CurrentCount == 0)
-            {
-                _changed.Release();
-            }
+            WakeWorker();
         }
     }
 
@@ -127,7 +131,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     private async Task<string> ReadActiveAsync(HttpClient api, CancellationToken ct)
     {
         var selector = await api.GetFromJsonAsync<JsonObject>(_selectorUrl, ct);
-        return selector?["now"]?.GetValue<string>() ?? throw new InvalidDataException();
+        var tag = selector?["now"]?.GetValue<string>() ?? throw new InvalidDataException();
+        _activeTag = tag;
+        return tag;
     }
 
     public async Task RunRoundAsync(HttpClient api, CancellationToken ct)
@@ -204,7 +210,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var failures = results.Where(r => !r.Timing.Success).Select(r =>
         {
             var cause = r.Timing.TimedOut ? AutoE2ePlan.Text("Deadline")
-                : r.Timing.HttpStatus > 0 ? $"HTTP {r.Timing.HttpStatus}" : ResUI.OperationFailed;
+                : r.Timing.ProxyStatus > 0 ? $"{AutoE2ePlan.Text("ProxyHandshake")} HTTP {r.Timing.ProxyStatus}"
+                : r.Timing.HttpStatus > 0 ? $"{AutoE2ePlan.Text("ProbeTarget")} HTTP {r.Timing.HttpStatus}" : ResUI.OperationFailed;
             var name = r.Route.Front.Remarks.Replace('\r', ' ').Replace('\n', ' ');
             return $"{plan.Tag(r.Route.Front)} · {name} → {plan.Exit.Remarks} · {cause}";
         });
@@ -212,6 +219,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         report(WebRouteLog.Format(decision, results.Count, pools, page) + Environment.NewLine + "    "
             + string.Format(AutoE2ePlan.Text("ProbeErrors"), _round.TimeoutSeconds, results.Count(r => r.Timing.TimedOut),
                 results.Count(r => r.Timing.HttpStatus == 503), results.Count(r => r.Timing.HttpStatus == 429))
+            + (results.Any(r => r.Timing.ProxyStatus > 0)
+                ? $" · {AutoE2ePlan.Text("ProxyHandshake")} × {results.Count(r => r.Timing.ProxyStatus > 0)}" : "")
             + (details.Length == 0 ? "" : Environment.NewLine + "    " + AutoE2ePlan.Text("FailedRoutes") + " · " + details));
     }
 
@@ -230,7 +239,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 await Task.WhenAny(signal.Task, Task.Delay(100, ct));
                 if (signal.Task.IsCompletedSuccessfully)
                 {
-                    return new(0, 0, await signal.Task);
+                    return new(0, 0, ProxyStatus: await signal.Task);
                 }
             }
             return result;

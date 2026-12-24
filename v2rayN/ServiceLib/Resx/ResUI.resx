@@ -2122,7 +2122,7 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>Slowdown confirmed, hold waived and relative margin halved</value>
   </data>
   <data name="E2eProbeErrors" xml:space="preserve">
-    <value>Probe limit {0}s · final timeouts {1} · HTTP 503 × {2} · 429 × {3}</value>
+    <value>Probe limit {0}s · final timeouts {1} · Target HTTP 503 × {2} · 429 × {3}</value>
   </data>
   <data name="E2eTuning" xml:space="preserve">
     <value>Live settings for automatic E2E routing</value>
@@ -2234,5 +2234,11 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   </data>
   <data name="ClashImportFailed" xml:space="preserve">
     <value>No usable Clash nodes. Existing profiles were kept.</value>
+  </data>
+  <data name="E2eProxyHandshake" xml:space="preserve">
+    <value>Proxy handshake</value>
+  </data>
+  <data name="E2eProbeTarget" xml:space="preserve">
+    <value>Probe target</value>
   </data>
 </root>

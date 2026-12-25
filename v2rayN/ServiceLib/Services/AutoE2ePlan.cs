@@ -27,6 +27,7 @@ public sealed class AutoE2ePlan
     public required ProfileItem Exit { get; init; }
     public required List<ProfileItem> Fronts { get; init; }
     public IReadOnlyDictionary<string, WebRouteSource> Sources { get; init; } = new Dictionary<string, WebRouteSource>();
+    internal HashSet<string> GroupSubscriptions { get; init; } = [];
     public required int Port { get; init; }
     public string Password { get; } = Guid.NewGuid().ToString("N");
 
@@ -76,6 +77,8 @@ public sealed class AutoE2ePlan
         {
             Exit = exit,
             Fronts = fronts,
+            GroupSubscriptions = context.AllProxiesMap.Values.Where(p => p.ConfigType == EConfigType.PolicyGroup)
+                .Select(p => p.Subid).ToHashSet(),
             Sources = fronts.ToDictionary(f => f.IndexId, f => WebRouteSource.From(
                 subscriptions.GetValueOrDefault(f.Subid ?? ""), groups[f.IndexId])),
             Port = Utils.GetFreePort(AppManager.Instance.GetLocalPort(EInboundProtocol.speedtest))

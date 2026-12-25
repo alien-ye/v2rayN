@@ -318,6 +318,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             .ObserveOn(RxSchedulers.MainThreadScheduler)
             .SubscribeAsync(async blProxy => await UpdateSubscriptionProcess("", blProxy));
 
+        ProfilesViewModel.AfterDeletion = ReloadAfterDeletion;
         _ = Init();
     }
 
@@ -333,6 +334,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         //await ConfigHandler.InitBuiltinRouting(_config);
         await ConfigHandler.InitBuiltinDNS(_config);
         await ConfigHandler.InitBuiltinFullConfigTemplate(_config);
+        await E2eSubscriptionSync.RepairAsync();
         await ProfileExManager.Instance.Init();
         await CoreManager.Instance.Init(_config, UpdateHandler);
         await CertPemManager.Instance.Init(_config);
@@ -569,7 +571,7 @@ public partial class MainWindowViewModel : MyReactiveObject
 
     private async Task SubSettingAsync()
     {
-        var subSettingViewModel = new SubSettingViewModel();
+        var subSettingViewModel = new SubSettingViewModel { AfterDeletion = ReloadAfterDeletion };
         if (await AppManager.Instance.WindowDialog.ShowDialogAsync(subSettingViewModel) == true)
         {
             await RefreshSubscriptions();
@@ -666,10 +668,18 @@ public partial class MainWindowViewModel : MyReactiveObject
     private bool _hasNextReloadJob = false;
     private readonly SemaphoreSlim _reloadSemaphore = new(1, 1);
 
-    public async Task Reload()
+    private Task ReloadAfterDeletion(HashSet<string> ids) => ReloadAsync(ids);
+
+    public Task Reload() => ReloadAsync(null);
+
+    private async Task ReloadAsync(HashSet<string>? deleted)
     {
-        //If there are unfinished reload job, marked with next job.
-        if (!await _reloadSemaphore.WaitAsync(0))
+        // A deletion must be checked against the plan that actually finished loading.
+        if (deleted != null)
+        {
+            await _reloadSemaphore.WaitAsync();
+        }
+        else if (!await _reloadSemaphore.WaitAsync(0))
         {
             _hasNextReloadJob = true;
             return;
@@ -681,8 +691,28 @@ public partial class MainWindowViewModel : MyReactiveObject
             return;
         }
 
+        AutoE2eService? obsolete = null;
         try
         {
+            if (deleted != null)
+            {
+                var running = CoreManager.Instance.Monitor;
+                var root = await AppManager.Instance.GetProfileItem(_config.IndexId);
+                if (running != null && (root == null || deleted.Contains(root.Subid) || running.UsesAny(deleted)))
+                {
+                    obsolete = running;
+                }
+                await E2eSubscriptionSync.RepairAsync();
+                if (obsolete == null)
+                {
+                    return;
+                }
+                if (root == null)
+                {
+                    NoticeManager.Instance.Enqueue(ResUI.CheckServerSettings);
+                    return;
+                }
+            }
             SetReloadEnabled(false);
 
             RxSchedulers.MainThreadScheduler.Schedule(() =>
@@ -692,7 +722,8 @@ public partial class MainWindowViewModel : MyReactiveObject
                     TabMainSelectedIndex = 0;
                 }
             });
-            var profileItem = await ConfigHandler.GetDefaultServer(_config);
+            var profileItem = obsolete == null ? await ConfigHandler.GetDefaultServer(_config)
+                : await AppManager.Instance.GetProfileItem(_config.IndexId);
             if (profileItem == null)
             {
                 NoticeManager.Instance.Enqueue(ResUI.CheckServerSettings);
@@ -702,6 +733,24 @@ public partial class MainWindowViewModel : MyReactiveObject
             if (NoticeManager.Instance.NotifyValidatorResult(allResult.CombinedValidatorResult) && !allResult.Success)
             {
                 return;
+            }
+
+            if (obsolete != null)
+            {
+                if (!allResult.Success || allResult.MainResult.Context.AutoE2e is not { } plan)
+                {
+                    NoticeManager.Instance.Enqueue(AutoE2ePlan.Text("AutoInvalid"));
+                    return;
+                }
+                var local = DateTimeOffset.Now;
+                var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit,
+                    _config.SpeedTestItem, ECoreType.sing_box, local, CancellationToken.None, sources: plan.Sources);
+                var preferred = E2eSubscriptionSync.Pick(routes, obsolete.SelectedId, local.ToUnixTimeSeconds(),
+                    CoreManager.Instance.E2eSettings);
+                if (preferred != null && plan.Fronts.Remove(preferred))
+                {
+                    plan.Fronts.Insert(0, preferred);
+                }
             }
 
             await Task.Run(async () =>
@@ -745,8 +794,19 @@ public partial class MainWindowViewModel : MyReactiveObject
         }
         finally
         {
-            SetReloadEnabled(true);
-            _reloadSemaphore.Release();
+            try
+            {
+                // A validation/generation failure must not leave deleted routes serving traffic.
+                if (obsolete != null && ReferenceEquals(CoreManager.Instance.Monitor, obsolete))
+                {
+                    await CoreManager.Instance.CoreStop();
+                }
+            }
+            finally
+            {
+                SetReloadEnabled(true);
+                _reloadSemaphore.Release();
+            }
             //If there is a next reload job, execute it.
             if (_hasNextReloadJob)
             {

@@ -11,6 +11,17 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     private readonly WebRouteUsage _usage = new(plan, Utils.GetConfigPath(WebRouteUsage.FileName), report);
     private volatile string? _activeTag;
     private string? _burstTag;
+    internal bool UsesAny(HashSet<string> ids) =>
+        plan.GroupSubscriptions.Overlaps(ids) || ids.Contains(plan.Exit.Subid) || plan.Fronts.Any(p => ids.Contains(p.Subid));
+
+    internal string? SelectedId
+    {
+        get
+        {
+            var tag = _activeTag;
+            return plan.Fronts.FirstOrDefault(f => plan.Tag(f) == tag)?.IndexId;
+        }
+    }
 
     internal void ObserveCoreLine(string line)
     {

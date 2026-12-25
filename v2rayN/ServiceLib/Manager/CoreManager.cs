@@ -19,6 +19,7 @@ public class CoreManager
     private volatile AutoE2eService? _autoMonitor;
     private readonly Lazy<WebRouteSettingsFile> _routing = new(() => new(Utils.GetConfigPath(WebRouteSettingsFile.FileName)));
     public WebRouteSettings E2eSettings => _routing.Value.Current;
+    internal AutoE2eService? Monitor => _autoMonitor;
     public WebRoutePools? E2ePools => _autoMonitor?.Pools;
     private Task _autoTask = Task.CompletedTask;
     private Func<bool, string, Task>? _updateFunc;

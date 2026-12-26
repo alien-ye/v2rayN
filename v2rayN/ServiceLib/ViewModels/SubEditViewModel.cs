@@ -84,6 +84,12 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
         }
 
         SelectedSource.CustomCoreType = Enum.TryParse<ECoreType>(CustomCoreType, out var coreType) ? coreType : null;
+        if (SelectedSource.ImportClashProxies && (SelectedSource.ConvertTarget.IsNotEmpty()
+            || SelectedSource.MoreUrl.TrimEx().IsNotEmpty() || SelectedSource.CustomCoreType != null))
+        {
+            NoticeManager.Instance.Enqueue(ResUI.ResourceManager.GetString("ClashImportConflict", ResUI.Culture)!);
+            return;
+        }
         SelectedSource.PrevProfile = PrevProfile;
         SelectedSource.NextProfile = NextProfile;
 

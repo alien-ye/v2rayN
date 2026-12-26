@@ -2,6 +2,7 @@ namespace ServiceLib.ViewModels;
 
 public partial class SubSettingViewModel : MyReactiveObject
 {
+    internal Func<HashSet<string>, Task>? AfterDeletion { get; set; }
     public Interaction<string, bool> ShowYesNoInteraction { get; } = new();
     public Interaction<string, RxVoid> ShareSubInteraction { get; } = new();
 
@@ -88,9 +89,14 @@ public partial class SubSettingViewModel : MyReactiveObject
             return;
         }
 
-        foreach (var it in SelectedSources ?? [SelectedSource])
+        var ids = (SelectedSources ?? [SelectedSource]).Select(s => s.Id).ToHashSet();
+        foreach (var id in ids)
         {
-            await ConfigHandler.DeleteSubItem(_config, it.Id);
+            await ConfigHandler.DeleteSubItem(_config, id);
+        }
+        if (AfterDeletion != null && ids.Count > 0)
+        {
+            await AfterDeletion(ids);
         }
         await RefreshSubItems();
         NoticeManager.Instance.Enqueue(ResUI.OperationSuccess);

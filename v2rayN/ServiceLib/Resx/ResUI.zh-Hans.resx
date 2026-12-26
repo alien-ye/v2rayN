@@ -1897,4 +1897,421 @@
   <data name="menuAddMasqueServer" xml:space="preserve">
     <value>添加 [MASQUE]</value>
   </data>
+  <data name="E2eMenu" xml:space="preserve">
+    <value>E2E 增量测速…</value>
+  </data>
+  <data name="E2eExit" xml:space="preserve">
+    <value>选择固定落地</value>
+  </data>
+  <data name="E2eStart" xml:space="preserve">
+    <value>开始测速</value>
+  </data>
+  <data name="E2eHint" xml:space="preserve">
+    <value>已选 {0} 个前置。每轮最多测 {1} 条双跳链路，只用延迟测试地址。忽略订阅中的前置和落地设置，保持当前代理不变。</value>
+  </data>
+  <data name="E2eEmpty" xml:space="preserve">
+    <value>没有可测链路。请检查前置和落地配置及内核兼容性，或等待冷却结束。</value>
+  </data>
+  <data name="E2eBest" xml:space="preserve">
+    <value>本轮推荐 · {0}</value>
+  </data>
+  <data name="E2eNoResponse" xml:space="preserve">
+    <value>没有链路完成两次请求，请检查内核和延迟测试地址。</value>
+  </data>
+  <data name="E2eAuto" xml:space="preserve">
+    <value>E2E 自动测速与选路</value>
+  </data>
+  <data name="E2eAutoHelp" xml:space="preserve">
+    <value>沿用订阅固定落地，自动选择前置。每批最多测 9 条。接近时每 15 分钟最多比较两条链路加载 Cloudflare 16 KiB 资源的耗时。可在 E2E 节点池调参。</value>
+  </data>
+  <data name="E2eAutoInvalid" xml:space="preserve">
+    <value>E2E 需要 sing-box 策略组、订阅中唯一有效的落地、至少一个兼容的前置。请勿额外配置前置或完整配置模板。</value>
+  </data>
+  <data name="E2eAutoActive" xml:space="preserve">
+    <value>E2E · 当前链路</value>
+  </data>
+  <data name="E2eAutoSwitch" xml:space="preserve">
+    <value>E2E · 已切换</value>
+  </data>
+  <data name="E2eAutoFailed" xml:space="preserve">
+    <value>E2E · 本轮探测失败，稍后自动重试。</value>
+  </data>
+  <data name="E2eFirst" xml:space="preserve">
+    <value>首次 (ms)</value>
+  </data>
+  <data name="E2eRepeat" xml:space="preserve">
+    <value>后续 (ms)</value>
+  </data>
+  <data name="E2eCooling" xml:space="preserve">
+    <value>冷却中</value>
+  </data>
+  <data name="E2eBeforeVsCandidate" xml:space="preserve">
+    <value>切换前线路 / 候选</value>
+  </data>
+  <data name="E2ePerformance" xml:space="preserve">
+    <value>首次 {0} / 后续 {1} ms · 综合 {2:0.0} ms</value>
+  </data>
+  <data name="E2eCoverage" xml:space="preserve">
+    <value>本轮抽测 {0}/{1} · 成功 {2}</value>
+  </data>
+  <data name="E2eProgress" xml:space="preserve">
+    <value>累计探索 {0}/{1}（{2:P1}）</value>
+  </data>
+  <data name="E2eFeatured" xml:space="preserve">
+    <value>精选</value>
+  </data>
+  <data name="E2eNormalList" xml:space="preserve">
+    <value>平时精选 {0}/{1}</value>
+  </data>
+  <data name="E2ePeakList" xml:space="preserve">
+    <value>晚高峰精选 {0}/{1}</value>
+  </data>
+  <data name="E2eTriple" xml:space="preserve">
+    <value>首次 {0} / 第二次 {1} / 第三次 {2} ms · 综合 {3:0.0} ms</value>
+  </data>
+  <data name="E2eRecentCoverage" xml:space="preserve">
+    <value> · 近 {0} 分钟已测 {1}/{2} 条可测线路 · 计划间隔 {3} 秒</value>
+  </data>
+  <data name="E2ePeriodRefresh" xml:space="preserve">
+    <value> · 时段复测 {0}/{1}</value>
+  </data>
+  <data name="E2eAdaptiveSummary" xml:space="preserve">
+    <value> · {0} · 可比 {1} 条，失败 {2} 条，延迟为基线的 {3}，抖动 ×{4}</value>
+  </data>
+  <data name="E2eLoadNormal" xml:space="preserve">
+    <value>正常</value>
+  </data>
+  <data name="E2eLoadRising" xml:space="preserve">
+    <value>拥堵确认中</value>
+  </data>
+  <data name="E2eLoadPeak" xml:space="preserve">
+    <value>高峰</value>
+  </data>
+  <data name="E2eLoadRecovering" xml:space="preserve">
+    <value>恢复确认中</value>
+  </data>
+  <data name="E2eNoQuorum" xml:space="preserve">
+    <value> · 证据不足</value>
+  </data>
+  <data name="E2eRefreshStartup" xml:space="preserve">
+    <value>启动补测</value>
+  </data>
+  <data name="E2eRefreshResume" xml:space="preserve">
+    <value>唤醒补测</value>
+  </data>
+  <data name="E2eRefreshNetwork" xml:space="preserve">
+    <value>网络变化</value>
+  </data>
+  <data name="E2eRefreshBoundary" xml:space="preserve">
+    <value>时段切换</value>
+  </data>
+  <data name="E2eRefreshCongestion" xml:space="preserve">
+    <value>拥堵重选</value>
+  </data>
+  <data name="E2eRefreshRecovery" xml:space="preserve">
+    <value>恢复重选</value>
+  </data>
+  <data name="E2ePools" xml:space="preserve">
+    <value>当前 1 · 最优池 {0} · 备用池 {1} · 轮换池 {2} · 待复测 {3} · 冷却池 {4} · 未测 {5} · 过期 {6} · 高抖动 {7}</value>
+  </data>
+  <data name="E2ePlace" xml:space="preserve">
+    <value>第 {0} 名 {1}（{2}）</value>
+  </data>
+  <data name="E2eNoSecond" xml:space="preserve">
+    <value>暂无第二名</value>
+  </data>
+  <data name="E2eRanking" xml:space="preserve">
+    <value>当前线路本轮第 {0} 名 · {1}</value>
+  </data>
+  <data name="E2eProvisional" xml:space="preserve">
+    <value>全组暂定排名 {0} · {1}</value>
+  </data>
+  <data name="E2eHistorical" xml:space="preserve">
+    <value>全组历史排名 {0} · {1}</value>
+  </data>
+  <data name="E2ePoolSecond" xml:space="preserve">
+    <value>第二名 {0} · 估计 {1} ms · 抖动 {2} ms</value>
+  </data>
+  <data name="E2eReasonBuilding" xml:space="preserve">
+    <value>建池中，覆盖全组后复测领先节点</value>
+  </data>
+  <data name="E2eReasonAllFailed" xml:space="preserve">
+    <value>本轮全部失败，没有已验证的备用线路</value>
+  </data>
+  <data name="E2eReasonOnlySuccess" xml:space="preserve">
+    <value>只有当前线路探测成功</value>
+  </data>
+  <data name="E2eReasonBest" xml:space="preserve">
+    <value>当前线路本轮排名第一</value>
+  </data>
+  <data name="E2eReasonHold" xml:space="preserve">
+    <value>切换保护期还剩 {0} 秒</value>
+  </data>
+  <data name="E2eReasonBelowMargin" xml:space="preserve">
+    <value>综合和即时优势未同时达标</value>
+  </data>
+  <data name="E2eReasonPending" xml:space="preserve">
+    <value>同一候选连续达标 {0}/{1}，等待复测</value>
+  </data>
+  <data name="E2eReasonConfirmed" xml:space="preserve">
+    <value>同一候选连续 {0} 次达标</value>
+  </data>
+  <data name="E2eReasonFailover" xml:space="preserve">
+    <value>原线路重试仍失败，备用线路已验证</value>
+  </data>
+  <data name="E2eAdvantage" xml:space="preserve">
+    <value>第一名领先（综合 / 即时）{0:0.0} / {1:0.0} ms · 两项各需 {2:0.0} ms（下限 {3}、{6}% 对应 {4:0.0}、上限 {5} ms）</value>
+  </data>
+  <data name="E2eKept" xml:space="preserve">
+    <value>保持原因</value>
+  </data>
+  <data name="E2eSwitchedFrom" xml:space="preserve">
+    <value>切换原因（原线路 {0}）</value>
+  </data>
+  <data name="E2eManualChange" xml:space="preserve">
+    <value>E2E · 探测期间线路已被手动更改，取消本轮自动切换</value>
+  </data>
+  <data name="E2ePageFailed" xml:space="preserve">
+    <value>加测失败，忽略本次结果</value>
+  </data>
+  <data name="E2ePageCollecting" xml:space="preserve">
+    <value>有效对比 {0}/3</value>
+  </data>
+  <data name="E2ePageInconsistent" xml:space="preserve">
+    <value>未连续三次领先</value>
+  </data>
+  <data name="E2ePageBelowMargin" xml:space="preserve">
+    <value>加载时间的中位数优势不足</value>
+  </data>
+  <data name="E2ePageSwitch" xml:space="preserve">
+    <value>16 KiB 加载连续三次领先且中位数优势达标</value>
+  </data>
+  <data name="E2ePoolTitle" xml:space="preserve">
+    <value>E2E 节点池</value>
+  </data>
+  <data name="E2ePoolFilter" xml:space="preserve">
+    <value>筛选节点、订阅、策略组或池</value>
+  </data>
+  <data name="E2ePoolHelp" xml:space="preserve">
+    <value>月付历史分已扣除优先值。历史分越低越好，按时段或总体历史、抖动及样本数计算。过期和高抖动节点参与轮测，达标后自动归队。冷却到期后排队复测。</value>
+  </data>
+  <data name="E2ePoolEmpty" xml:space="preserve">
+    <value>请启用 E2E 自动测速与选路策略组，等待首批结果。</value>
+  </data>
+  <data name="E2eBuildingTitle" xml:space="preserve">
+    <value>正在建池 · 暂定排名</value>
+  </data>
+  <data name="E2eReadyTitle" xml:space="preserve">
+    <value>动态节点池 · 历史排名</value>
+  </data>
+  <data name="E2ePoolActive" xml:space="preserve">
+    <value>当前线路</value>
+  </data>
+  <data name="E2ePoolLeader" xml:space="preserve">
+    <value>最优池</value>
+  </data>
+  <data name="E2ePoolReserve" xml:space="preserve">
+    <value>备用池</value>
+  </data>
+  <data name="E2ePoolRotation" xml:space="preserve">
+    <value>轮换池</value>
+  </data>
+  <data name="E2ePoolRecheck" xml:space="preserve">
+    <value>待复测</value>
+  </data>
+  <data name="E2ePoolCooling" xml:space="preserve">
+    <value>冷却池</value>
+  </data>
+  <data name="E2ePoolUnseen" xml:space="preserve">
+    <value>未测</value>
+  </data>
+  <data name="E2eColumnRank" xml:space="preserve">
+    <value>排名</value>
+  </data>
+  <data name="E2eColumnGroup" xml:space="preserve">
+    <value>所属池</value>
+  </data>
+  <data name="E2eColumnFront" xml:space="preserve">
+    <value>前置节点</value>
+  </data>
+  <data name="E2eColumnEstimate" xml:space="preserve">
+    <value>历史分 (ms)</value>
+  </data>
+  <data name="E2eColumnJitter" xml:space="preserve">
+    <value>抖动 (ms)</value>
+  </data>
+  <data name="E2eColumnReliability" xml:space="preserve">
+    <value>成功率</value>
+  </data>
+  <data name="E2eColumnSamples" xml:space="preserve">
+    <value>样本数</value>
+  </data>
+  <data name="E2eColumnLast" xml:space="preserve">
+    <value>最近探测</value>
+  </data>
+  <data name="E2eColumnRetry" xml:space="preserve">
+    <value>冷却到期</value>
+  </data>
+  <data name="E2ePoolStale" xml:space="preserve">
+    <value>过期</value>
+  </data>
+  <data name="E2ePoolUnstable" xml:space="preserve">
+    <value>高抖动</value>
+  </data>
+  <data name="E2eReasonTargetBusy" xml:space="preserve">
+    <value>当前探测遇到 HTTP {0}，保留线路及历史</value>
+  </data>
+  <data name="E2eReasonDegraded" xml:space="preserve">
+    <value>当前线路持续劣化，已复测确认替代线路</value>
+  </data>
+  <data name="E2eFastPath" xml:space="preserve">
+    <value>连续劣化，跳过保持期，比例门槛减半</value>
+  </data>
+  <data name="E2eProbeErrors" xml:space="preserve">
+    <value>单次探测上限 {0} 秒 · 最终超时 {1} · 探测目标 503 共 {2} · 429 共 {3}</value>
+  </data>
+  <data name="E2eTuning" xml:space="preserve">
+    <value>自动选路参数（全局生效）</value>
+  </data>
+  <data name="E2eDefaults" xml:space="preserve">
+    <value>填入默认值</value>
+  </data>
+  <data name="E2eForty" xml:space="preserve">
+    <value>填入固定 40 ms</value>
+  </data>
+  <data name="E2eApply" xml:space="preserve">
+    <value>保存并应用</value>
+  </data>
+  <data name="E2eApplied" xml:space="preserve">
+    <value>已保存，下一轮起生效。</value>
+  </data>
+  <data name="E2eInvalidSettings" xml:space="preserve">
+    <value>请检查各项范围，下限不能超过上限。</value>
+  </data>
+  <data name="E2eNoPreview" xml:space="preserve">
+    <value>等待两条线路同时成功后预览常规门槛。</value>
+  </data>
+  <data name="E2ePreview" xml:space="preserve">
+    <value>上轮备选相对当前线路 · 综合 / 即时优势 {0:0.0} / {1:0.0} ms · 常规门槛 {2:0.0} ms · {3}（未计保持期与复测）</value>
+  </data>
+  <data name="E2ePass" xml:space="preserve">
+    <value>达标</value>
+  </data>
+  <data name="E2eMiss" xml:space="preserve">
+    <value>未达标</value>
+  </data>
+  <data name="E2eMinimumMs" xml:space="preserve">
+    <value>下限 ms (1–1000)</value>
+  </data>
+  <data name="E2eMaximumMs" xml:space="preserve">
+    <value>上限 ms (1–1000)</value>
+  </data>
+  <data name="E2eGainPercent" xml:space="preserve">
+    <value>领先比例 % (0–50)</value>
+  </data>
+  <data name="E2eJitterFactor" xml:space="preserve">
+    <value>抖动权重 (0–5)</value>
+  </data>
+  <data name="E2eHoldMinutes" xml:space="preserve">
+    <value>保持分钟 (0–120)</value>
+  </data>
+  <data name="E2eRequiredWins" xml:space="preserve">
+    <value>连续达标次数 (2–5)</value>
+  </data>
+  <data name="E2eConfirmSeconds" xml:space="preserve">
+    <value>复测秒数 (3–120)</value>
+  </data>
+  <data name="E2eIntervalMinutes" xml:space="preserve">
+    <value>巡检分钟 (1–60)</value>
+  </data>
+  <data name="E2eTimeoutSeconds" xml:space="preserve">
+    <value>探测超时秒数 (2–10)</value>
+  </data>
+  <data name="E2eDegradedPercent" xml:space="preserve">
+    <value>劣化比例 % (20–200)</value>
+  </data>
+  <data name="E2eSamplePenaltyMs" xml:space="preserve">
+    <value>小样本惩罚 ms (0–200)</value>
+  </data>
+  <data name="E2eReserveJitterMs" xml:space="preserve">
+    <value>入池抖动上限 ms (10–500)</value>
+  </data>
+  <data name="E2eStaleMinutes" xml:space="preserve">
+    <value>过期分钟 (5–180)</value>
+  </data>
+  <data name="E2eFileApplied" xml:space="preserve">
+    <value>已应用 e2e-routing.json，下一轮生效。</value>
+  </data>
+  <data name="E2eFileInvalid" xml:space="preserve">
+    <value>无法加载 e2e-routing.json，请检查权限、字段和取值范围。继续使用当前参数。</value>
+  </data>
+  <data name="E2eFileEdited" xml:space="preserve">
+    <value>文件已有更改，保存将覆盖外部修改。</value>
+  </data>
+  <data name="E2eFailedRoutes" xml:space="preserve">
+    <value>失败探测的配置路径</value>
+  </data>
+  <data name="E2eDeadline" xml:space="preserve">
+    <value>探测超时</value>
+  </data>
+  <data name="E2eColumnSubscription" xml:space="preserve">
+    <value>订阅</value>
+  </data>
+  <data name="E2eColumnPolicyGroup" xml:space="preserve">
+    <value>策略组</value>
+  </data>
+  <data name="E2eMonthlyBonusMs" xml:space="preserve">
+    <value>月付优先 ms (0–15)</value>
+  </data>
+  <data name="E2eMonthlyPreview" xml:space="preserve">
+    <value>月付优先复测</value>
+  </data>
+  <data name="E2eMonthlyTie" xml:space="preserve">
+    <value>月付优先 · 两项最多慢 {0} ms · 候选减当前（综合 / 即时）{1:0.0} / {2:0.0} ms</value>
+  </data>
+  <data name="ClashImportLabel" xml:space="preserve">
+    <value>本地拆分 Clash 节点</value>
+  </data>
+  <data name="ClashImportConflict" xml:space="preserve">
+    <value>拆分 Clash 节点时，请清空订阅转换目标、更多地址和自定义 Core 类型。</value>
+  </data>
+  <data name="ClashImportCount" xml:space="preserve">
+    <value>Clash 共 {1} 条，过滤和校验后导入 {0} 个节点。</value>
+  </data>
+  <data name="ClashImportFailed" xml:space="preserve">
+    <value>没有可导入的 Clash 节点，已保留原有配置。</value>
+  </data>
+  <data name="E2eProxyHandshake" xml:space="preserve">
+    <value>代理建连</value>
+  </data>
+  <data name="E2eProbeTarget" xml:space="preserve">
+    <value>探测目标</value>
+  </data>
+  <data name="E2eCrossCheckHealthy" xml:space="preserve">
+    <value>当前线路返回 204</value>
+  </data>
+  <data name="E2eCrossCheckRecovered" xml:space="preserve">
+    <value>当前线路重试恢复</value>
+  </data>
+  <data name="E2eCrossCheckInconclusive" xml:space="preserve">
+    <value>未确认线路差异，不据此切换</value>
+  </data>
+  <data name="E2eCrossCheckFailover" xml:space="preserve">
+    <value>当前线路访问 Cloudflare 两次建连失败，备用线路两个目标均通过</value>
+  </data>
+  <data name="E2eBusinessFailover" xml:space="preserve">
+    <value>业务故障熔断，备用线路双目标验证通过</value>
+  </data>
+  <data name="E2eBusinessUnverified" xml:space="preserve">
+    <value>业务错误达到门槛，暂无双目标验证通过的备选</value>
+  </data>
+  <data name="E2eSharedFailure" xml:space="preserve">
+    <value>切换后再次出现跨目标错误，疑似公共故障，暂停连续切换</value>
+  </data>
+  <data name="E2eBusinessEvidence" xml:space="preserve">
+    <value>业务错误 {0} 次 · 不同目标 {1} 个 · 本轮熔断冷却 {2} 分钟</value>
+  </data>
+  <data name="E2eUsageFailed" xml:space="preserve">
+    <value>无法写入 e2e-usage.jsonl，自动选路继续运行。</value>
+  </data>
 </root>

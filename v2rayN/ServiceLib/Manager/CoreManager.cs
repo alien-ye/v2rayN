@@ -15,6 +15,13 @@ public class CoreManager
     private ProcessService? _processService;
     private ProcessService? _processPreService;
     private bool _linuxSudo = false;
+    private CancellationTokenSource? _autoStop;
+    private volatile AutoE2eService? _autoMonitor;
+    private readonly Lazy<WebRouteSettingsFile> _routing = new(() => new(Utils.GetConfigPath(WebRouteSettingsFile.FileName)));
+    public WebRouteSettings E2eSettings => _routing.Value.Current;
+    internal AutoE2eService? Monitor => _autoMonitor;
+    public WebRoutePools? E2ePools => _autoMonitor?.Pools;
+    private Task _autoTask = Task.CompletedTask;
     private Func<bool, string, Task>? _updateFunc;
     private const string _tag = "CoreHandler";
 
@@ -99,6 +106,15 @@ public class CoreManager
 
         if (_processService != null)
         {
+            if (mainContext.AutoE2e is { } plan)
+            {
+                var loaded = await _routing.Value.RefreshAsync(create: true);
+                var monitor = new AutoE2eService(plan, _config.SpeedTestItem, AppManager.Instance.StatePort2,
+                    NoticeManager.Instance.SendMessageEx, E2eSettings);
+                _autoStop = new CancellationTokenSource();
+                _autoMonitor = monitor;
+                _autoTask = MonitorRoutesAsync(monitor, loaded, _autoStop.Token);
+            }
             await UpdateFunc(true, $"{node.GetSummary()}");
         }
     }
@@ -118,8 +134,7 @@ public class CoreManager
         await UpdateFunc(false, string.Format(ResUI.StartService, DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
         await UpdateFunc(false, configPath);
 
-        var coreInfo = CoreInfoManager.Instance.GetCoreInfo(coreType);
-        return await RunProcess(coreInfo, fileName, true, false);
+        return await RunSpeedtestCoreAsync(coreType, fileName);
     }
 
     public async Task<ProcessService?> LoadCoreConfigSpeedtest(ServerTestItem testItem)
@@ -132,20 +147,74 @@ public class CoreManager
 
         var fileName = string.Format(Global.CoreSpeedtestConfigFileName, Utils.GetGuid(false));
         var configPath = Utils.GetBinConfigPath(fileName);
-        var (context, _) = await CoreConfigContextBuilder.Build(_config, node);
+        var (context, validation) = await CoreConfigContextBuilder.Build(_config, node);
+        if (!validation.Success)
+        {
+            return null;
+        }
         var result = await CoreConfigHandler.GenerateClientSpeedtestConfig(_config, context, testItem, configPath);
         if (result.Success != true)
         {
             return null;
         }
 
-        var coreType = context.RunCoreType;
-        var coreInfo = CoreInfoManager.Instance.GetCoreInfo(coreType);
-        return await RunProcess(coreInfo, fileName, true, false);
+        return await RunSpeedtestCoreAsync(context.RunCoreType, fileName);
+    }
+
+    internal Task<ProcessService?> RunSpeedtestCoreAsync(ECoreType core, string fileName)
+    {
+        return RunProcess(CoreInfoManager.Instance.GetCoreInfo(core), fileName, true, false);
+    }
+
+    private async Task MonitorRoutesAsync(AutoE2eService monitor, WebSettingsChange loaded, CancellationToken ct)
+    {
+        var worker = monitor.RunAsync(ct);
+        var invalid = false;
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (!worker.IsCompleted)
+            {
+                if (loaded == WebSettingsChange.Applied)
+                {
+                    monitor.Apply(E2eSettings);
+                    NoticeManager.Instance.SendMessageEx(AutoE2ePlan.Text("FileApplied"));
+                }
+                else if (loaded == WebSettingsChange.Invalid && !invalid)
+                {
+                    NoticeManager.Instance.SendMessageEx(AutoE2ePlan.Text("FileInvalid"));
+                }
+                invalid = loaded == WebSettingsChange.Invalid;
+                await timer.WaitForNextTickAsync(ct);
+                loaded = await _routing.Value.RefreshAsync();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        await worker;
+    }
+
+    public async Task<bool> ApplyE2eSettingsAsync(WebRouteSettings options)
+    {
+        if (!await _routing.Value.SaveAsync(options))
+        {
+            return false;
+        }
+        _autoMonitor?.Apply(E2eSettings);
+        return true;
     }
 
     public async Task CoreStop()
     {
+        if (_autoStop is { } stop)
+        {
+            _autoStop = null;
+            _autoMonitor = null;
+            stop.Cancel();
+            await _autoTask;
+            stop.Dispose();
+        }
         try
         {
             if (_linuxSudo)
@@ -346,7 +415,11 @@ public class CoreManager
             displayLog: displayLog,
             redirectInput: false,
             environmentVars: environmentVars,
-            updateFunc: _updateFunc
+            updateFunc: (notify, message) =>
+            {
+                _autoMonitor?.ObserveCoreLine(message);
+                return UpdateFunc(notify, message);
+            }
         );
 
         await procService.StartAsync();

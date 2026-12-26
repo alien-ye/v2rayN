@@ -26,6 +26,8 @@ public class SubItem
 
     public long UpdateTime { get; set; }
 
+    public bool ImportClashProxies { get; set; }
+
     public string? ConvertTarget { get; set; }
 
     public string? PrevProfile { get; set; }

@@ -4,6 +4,9 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
 {
     public event EventHandler? RequestClose;
 
+    public static string AutoE2eTitle => AutoE2ePlan.Text("Auto");
+    public static string AutoE2eHelp => AutoE2ePlan.Text("AutoHelp");
+
     [Reactive]
     public partial ProfileItem SelectedSource { get; set; }
 
@@ -89,6 +92,7 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
         var protocolExtra = SelectedSource.GetProtocolExtra();
         PolicyGroupType = (protocolExtra?.MultipleLoad ?? EMultipleLoad.LeastPing) switch
         {
+            EMultipleLoad.AutoE2e => AutoE2eTitle,
             EMultipleLoad.LeastPing => ResUI.TbLeastPing,
             EMultipleLoad.Fallback => ResUI.TbFallback,
             EMultipleLoad.Random => ResUI.TbRandom,
@@ -204,6 +208,7 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
             Utils.List2String(ChildItemsObs.Where(s => !s.IndexId.IsNullOrEmpty()).Select(s => s.IndexId).ToList()),
             MultipleLoad = PolicyGroupType switch
             {
+                var s when s == AutoE2eTitle => EMultipleLoad.AutoE2e,
                 var s when s == ResUI.TbLeastPing => EMultipleLoad.LeastPing,
                 var s when s == ResUI.TbFallback => EMultipleLoad.Fallback,
                 var s when s == ResUI.TbRandom => EMultipleLoad.Random,
@@ -244,6 +249,20 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
         var protocolExtra = GetUpdatedProtocolExtra();
 
         SelectedSource.SetProtocolExtra(protocolExtra);
+        if (protocolExtra.MultipleLoad == EMultipleLoad.AutoE2e)
+        {
+            var preview = JsonUtils.DeepCopy(SelectedSource);
+            if (preview.IndexId.IsNullOrEmpty())
+            {
+                preview.IndexId = Utils.GetGuid(false);
+            }
+            var result = await CoreConfigContextBuilder.Build(_config, preview);
+            if (!result.Success || result.Context.AutoE2e == null)
+            {
+                NoticeManager.Instance.Enqueue(AutoE2ePlan.Text("AutoInvalid"));
+                return;
+            }
+        }
 
         if (await ConfigHandler.AddServerCommon(_config, SelectedSource) == 0)
         {

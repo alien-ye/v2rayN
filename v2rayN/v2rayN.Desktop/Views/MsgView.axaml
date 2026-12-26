@@ -66,6 +66,10 @@
                 HorizontalAlignment="Left"
                 IsChecked="True"
                 Theme="{DynamicResource SimpleToggleSwitch}" />
+            <Button
+                x:Name="btnE2ePools"
+                Margin="{StaticResource MarginLr8}"
+                Click="ShowE2ePools" />
         </WrapPanel>
 
         <avaloniaEdit:TextEditor

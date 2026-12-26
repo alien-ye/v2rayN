@@ -13,6 +13,8 @@ public record CoreConfigContext
 
     public Dictionary<string, string> CustomOutboundContent { get; init; } = new();
 
+    public AutoE2ePlan? AutoE2e { get; init; }
+
     // Test ServerTestItem Map
     public Dictionary<string, string> ServerTestItemMap { get; init; } = new();
 

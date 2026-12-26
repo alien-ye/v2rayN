@@ -76,6 +76,7 @@
                 Grid.Row="3"
                 Grid.Column="0"
                 Grid.ColumnSpan="3"
+                RowDefinitions="Auto,Auto"
                 ColumnDefinitions="300,Auto,Auto">
                 <TextBlock
                     Grid.Column="0"
@@ -85,8 +86,11 @@
                 <ComboBox
                     x:Name="cmbPolicyGroupType"
                     Grid.Column="1"
-                    Width="200"
+                    Width="280"
                     Margin="{StaticResource Margin4}" />
+                <TextBlock x:Name="txtAutoHelp" Grid.Row="1" Grid.ColumnSpan="3"
+                           Margin="{StaticResource Margin4}" MaxWidth="700" IsVisible="False"
+                           TextWrapping="Wrap" Text="{x:Static vms:AddGroupServerViewModel.AutoE2eHelp}" />
             </Grid>
         </Grid>
 

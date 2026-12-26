@@ -11,6 +11,8 @@ public class DownloadService
 
     public event ErrorEventHandler? Error;
 
+    public bool RedactErrors { get; init; }
+
     public string? AcceptHeader { get; init; }
 
     public IReadOnlyDictionary<string, string>? RequestHeaders { get; init; }
@@ -217,12 +219,7 @@ public class DownloadService
         }
         catch (Exception ex)
         {
-            Logging.SaveLog(_tag, ex);
-            Error?.Invoke(this, new ErrorEventArgs(ex));
-            if (ex.InnerException != null)
-            {
-                Error?.Invoke(this, new ErrorEventArgs(ex.InnerException));
-            }
+            ReportStringDownloadError(ex);
         }
 
         try
@@ -239,12 +236,7 @@ public class DownloadService
         }
         catch (Exception ex)
         {
-            Logging.SaveLog(_tag, ex);
-            Error?.Invoke(this, new ErrorEventArgs(ex));
-            if (ex.InnerException != null)
-            {
-                Error?.Invoke(this, new ErrorEventArgs(ex.InnerException));
-            }
+            ReportStringDownloadError(ex);
         }
 
         return null;
@@ -303,12 +295,7 @@ public class DownloadService
         }
         catch (Exception ex)
         {
-            Logging.SaveLog(_tag, ex);
-            Error?.Invoke(this, new ErrorEventArgs(ex));
-            if (ex.InnerException != null)
-            {
-                Error?.Invoke(this, new ErrorEventArgs(ex.InnerException));
-            }
+            ReportStringDownloadError(ex);
         }
 
         return null;
@@ -334,14 +321,27 @@ public class DownloadService
         }
         catch (Exception ex)
         {
-            Logging.SaveLog(_tag, ex);
-            Error?.Invoke(this, new ErrorEventArgs(ex));
-            if (ex.InnerException != null)
-            {
-                Error?.Invoke(this, new ErrorEventArgs(ex.InnerException));
-            }
+            ReportStringDownloadError(ex);
         }
         return null;
+    }
+
+    private void ReportStringDownloadError(Exception ex)
+    {
+        if (RedactErrors)
+        {
+            var reason = ex is HttpRequestException { StatusCode: { } status }
+                ? $"HTTP {(int)status}" : ex.GetType().Name;
+            Error?.Invoke(this, new ErrorEventArgs(new Exception(reason)));
+            return;
+        }
+
+        Logging.SaveLog(_tag, ex);
+        Error?.Invoke(this, new ErrorEventArgs(ex));
+        if (ex.InnerException != null)
+        {
+            Error?.Invoke(this, new ErrorEventArgs(ex.InnerException));
+        }
     }
 
     /// <summary>

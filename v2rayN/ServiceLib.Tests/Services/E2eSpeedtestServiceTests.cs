@@ -171,6 +171,22 @@ public class E2eSpeedtestServiceTests
     }
 
     [Test]
+    [Arguments(204, 3)]
+    [Arguments(503, 1)]
+    public async Task TripleProbe_UsesWarmMeanAndStopsOnFirstFailure(int status, int count)
+    {
+        var handler = new Handler((HttpStatusCode)status);
+        using var client = new HttpClient(handler);
+        var result = await E2eSpeedtestService.MeasureHttpAsync(client, "https://example.test/generate_204", default, 3);
+        await handler.Requests.Count.Should().BeEqualTo(count);
+        await (result.ThirdMs > 0).Should().BeEqualTo(count == 3);
+        var sample = new WebTiming(1000, 200) { ThirdMs = 300 };
+        await sample.WarmMs.Should().BeEqualTo(250d);
+        await sample.Cost.Should().BeEqualTo(400d);
+        await new WebTiming(1000, 200).Cost.Should().BeEqualTo(360d);
+    }
+
+    [Test]
     public async Task LargePool_ShouldExploreDespiteMajorityFailuresAndKeepHealthyLeaders()
     {
         var routes = Enumerable.Range(1, 200).Select(i => Route(i)).ToList();

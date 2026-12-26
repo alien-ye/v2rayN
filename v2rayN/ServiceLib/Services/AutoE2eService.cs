@@ -122,6 +122,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             var outageRetry = false;
             while (!ct.IsCancellationRequested)
             {
+                var started = Environment.TickCount64;
                 try
                 {
                     await RunRoundAsync(api, ct);
@@ -140,13 +141,13 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 }
                 outageRetry = !outageRetry && _unreachable;
                 var seconds = outageRetry ? 30 : _policy.AwaitingConfirmation
-                    ? _round.ConfirmSeconds : _round.IntervalMinutes * 60;
+                    ? _round.ConfirmSeconds : _policy.WaitSeconds(Environment.TickCount64 - started);
                 // Observe manual selector changes independently of the probe interval.
                 var until = Environment.TickCount64 + seconds * 1000L;
                 while (true)
                 {
                     var remaining = until - Environment.TickCount64;
-                    if (remaining <= 0)
+                    if (remaining <= 0 || _policy.PeriodChanged(DateTimeOffset.Now.Hour))
                     {
                         break;
                     }
@@ -272,6 +273,13 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var changed = next != previous;
         if (changed)
         {
+            // Discard a stale latency win across a period boundary, but let
+            // verified failure recovery proceed even during the transition.
+            if (_policy.PeriodChanged(DateTimeOffset.Now.Hour) && previous.Timing.Success
+                && !evidence.Tripped && crossCheck != CrossCheckResult.Failover)
+            {
+                return;
+            }
             // A manual change while measuring takes precedence.
             if (await ReadActiveAsync(api, ct) != current)
             {
@@ -303,6 +311,10 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var updated = WebShortlist.Build(routes, local, _round);
         _policy.ObserveRotation(results, next.Route, updated, now);
         var pools = WebRoutePolicy.Pools(routes, next.Route, now, _round, updated);
+        if (updated != null)
+        {
+            pools = pools with { ShortlistSummary = pools.ShortlistSummary + _policy.ScheduleSummary(routes, now) };
+        }
         if (next.Timing.Success && decision.Ranked.FirstOrDefault(r => r != next) is { } alternative)
         {
             pools = pools with { Comparison = WebRouteComparison.Between(next, alternative) };
@@ -337,7 +349,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         try
         {
             var result = await ViaRouteAsync(route, (client, token) =>
-                E2eSpeedtestService.MeasureHttpAsync(client, settings.SpeedPingTestUrl, token), ct, new WebTiming(0, 0, TimedOut: true));
+                E2eSpeedtestService.MeasureHttpAsync(client, settings.SpeedPingTestUrl, token,
+                    _round.Shortlist.Enabled ? _round.Shortlist.RequestsPerProbe : 2), ct, new WebTiming(0, 0, TimedOut: true));
             if (result == default)
             {
                 // Process output may arrive just after the socket closes.

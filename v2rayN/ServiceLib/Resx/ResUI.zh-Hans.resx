@@ -1966,6 +1966,15 @@
   <data name="E2ePeakList" xml:space="preserve">
     <value>晚高峰精选 {0}/{1}</value>
   </data>
+  <data name="E2eTriple" xml:space="preserve">
+    <value>首次 {0} / 第二次 {1} / 第三次 {2} ms · 综合 {3:0.0} ms</value>
+  </data>
+  <data name="E2eRecentCoverage" xml:space="preserve">
+    <value> · 近 {0} 分钟已测 {1}/{2} 条可测线路 · 计划间隔 {3} 秒</value>
+  </data>
+  <data name="E2ePeriodRefresh" xml:space="preserve">
+    <value> · 时段复测 {0}/{1}</value>
+  </data>
   <data name="E2ePools" xml:space="preserve">
     <value>当前 1 · 最优池 {0} · 备用池 {1} · 轮换池 {2} · 待复测 {3} · 冷却池 {4} · 未测 {5} · 过期 {6} · 高抖动 {7}</value>
   </data>

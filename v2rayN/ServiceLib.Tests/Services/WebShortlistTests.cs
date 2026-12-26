@@ -49,12 +49,13 @@ public class WebShortlistTests
         var list = WebShortlist.Build(routes, Day, new())!;
         var policy = new WebRoutePolicy();
         var visited = new HashSet<string>();
-        for (var i = 0; i < 51; i++)
+        for (var i = 0; i < 26; i++)
         {
-            var time = Now + 300 * i;
+            var time = Now + 138 * i;
             var batch = policy.Select(routes, time, routes[0], shortlist: list);
             await batch.Count.Should().BeEqualTo(9);
-            await batch.Count(r => list.Members.Contains(r)).Should().BeEqualTo(7);
+            await policy.WaitSeconds(12000).Should().BeEqualTo(126);
+            await batch.Count(r => list.Members.Contains(r)).Should().BeEqualTo(5);
             var results = batch.Select(r => new E2eResult(r, new(0, 0, 503))).ToList();
             policy.ObserveRotation(results, routes[0], list, time);
             visited.UnionWith(batch.Select(r => r.Front.IndexId));
@@ -123,6 +124,60 @@ public class WebShortlistTests
     }
 
     [Test]
+    public async Task PhaseChange_RefreshesEligibleRoutesOnceAndKeepsLiveSelection()
+    {
+        var routes = Enumerable.Range(0, 113).Select(i => Route(i, 100 + i)).ToList();
+        var active = routes[0];
+        routes[1].History.RetryAt = Now + 3600;
+        var policy = new WebRoutePolicy();
+        var normal = WebShortlist.Build(routes, Day, new())!;
+        policy.Select(routes, Now, active, shortlist: normal);
+        await policy.PeriodChanged(18).Should().BeTrue();
+        var peak = new WebShortlist(true, 8, routes.TakeLast(8).ToList());
+        var visited = new HashSet<string>();
+        for (var i = 0; i < 14; i++)
+        {
+            var now = Now + i * 30;
+            var batch = policy.Select(routes, now, active, shortlist: peak);
+            await batch.First().Front.IndexId.Should().BeEqualTo("0");
+            await batch.Count.Should().BeEqualTo(i == 13 ? 8 : 9);
+            if (i == 0)
+            {
+                await batch.Skip(1).SequenceEqual(peak.Members).Should().BeTrue();
+            }
+            foreach (var item in batch.Skip(1))
+            {
+                await visited.Add(item.Front.IndexId).Should().BeTrue();
+            }
+            policy.ObserveRotation(batch.Select(r => new E2eResult(r, new(0, 0, 503))).ToList(), active, peak, now);
+            if (i < 13)
+            {
+                await policy.WaitSeconds(12000).Should().BeEqualTo(18);
+                await policy.WaitSeconds(40000).Should().BeEqualTo(5);
+            }
+        }
+        await visited.Count.Should().BeEqualTo(111);
+        await visited.Contains("1").Should().BeFalse();
+        await policy.WaitSeconds(0).Should().BeEqualTo(138);
+        await policy.PeriodChanged(21).Should().BeFalse();
+        await policy.PeriodChanged(0).Should().BeTrue();
+        var reset = policy.Select(routes, Now + 500, active, shortlist: normal);
+        await reset.Skip(1).SequenceEqual(normal.Members.Skip(1).Take(8)).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task FixedInterval_DisablesAccelerationAndTransitionPass()
+    {
+        var policy = new WebRoutePolicy();
+        policy.Configure(new() { Shortlist = new() { CoverageMinutes = 0, RefreshSeconds = 0 } });
+        var routes = Enumerable.Range(0, 113).Select(i => Route(i, 100 + i)).ToList();
+        var list = WebShortlist.Build(routes, Day, new())!;
+        policy.Select(routes, Now, routes[0], shortlist: list);
+        policy.Select(routes, Now, routes[0], shortlist: list with { Peak = true });
+        await policy.WaitSeconds(10000).Should().BeEqualTo(300);
+    }
+
+    [Test]
     public async Task Settings_UseAlignedBuckets_AndValidateProbeBudget()
     {
         var s = new WebShortlistSettings();
@@ -130,6 +185,9 @@ public class WebShortlistTests
         await s.IsPeak(18).Should().BeTrue();
         await s.IsPeak(0).Should().BeFalse();
         await (s with { PeakStartHour = 17 }).IsValid.Should().BeFalse();
+        await (s with { CoverageMinutes = -1 }).IsValid.Should().BeFalse();
+        await (s with { RefreshSeconds = 5 }).IsValid.Should().BeFalse();
+        await (s with { RequestsPerProbe = 4 }).IsValid.Should().BeFalse();
         await (s with { RotationSlots = 5 }).IsValid.Should().BeFalse();
         await (s with { MinSuccesses = 6 }).IsValid.Should().BeFalse();
         var custom = new WebRouteSettings { Shortlist = s with { NormalSize = 4 } };

@@ -269,7 +269,7 @@ public static class E2eSpeedtestService
         }
     }
 
-    public static async Task<WebTiming> MeasureHttpAsync(HttpClient client, string url, CancellationToken ct)
+    public static async Task<WebTiming> MeasureHttpAsync(HttpClient client, string url, CancellationToken ct, int requests = 2)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var target) || target.Scheme is not ("http" or "https"))
         {
@@ -292,6 +292,7 @@ public static class E2eSpeedtestService
 
         var first = await TimeRequest();
         var repeat = first == 0 ? 0 : await TimeRequest();
-        return new WebTiming(first, repeat, status);
+        var third = repeat > 0 && requests == 3 ? await TimeRequest() : 0;
+        return new WebTiming(first, repeat, status) { ThirdMs = third };
     }
 }

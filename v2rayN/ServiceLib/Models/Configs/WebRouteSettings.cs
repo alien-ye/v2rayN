@@ -28,7 +28,10 @@ public sealed record WebShortlistSettings
     public int PeakSize { get; init; } = 8;
     public int PeakStartHour { get; init; } = 18;
     public int PeakEndHour { get; init; } = 24;
-    public int RotationSlots { get; init; } = 2;
+    public int RotationSlots { get; init; } = 4;
+    public int CoverageMinutes { get; init; } = 60;
+    public int RefreshSeconds { get; init; } = 30;
+    public int RequestsPerProbe { get; init; } = 3;
     public int RotationMinutes { get; init; } = 30;
     public int MinSuccesses { get; init; } = 3;
     public int ReliabilityPercent { get; init; } = 80;
@@ -40,6 +43,8 @@ public sealed record WebShortlistSettings
         && PeakStartHour >= 0 && PeakEndHour <= 24 && PeakStartHour < PeakEndHour
         && PeakStartHour % 3 == 0 && PeakEndHour % 3 == 0
         && RotationSlots is >= 1 and <= 4 && RotationMinutes is >= 5 and <= 1440
+        && CoverageMinutes is >= 0 and <= 1440 && RefreshSeconds is 0 or >= 15 and <= 300
+        && RequestsPerProbe is 2 or 3
         && MinSuccesses is >= 2 and <= 5 && ReliabilityPercent is >= 50 and <= 100;
 }
 

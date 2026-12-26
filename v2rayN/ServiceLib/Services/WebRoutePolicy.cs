@@ -1,13 +1,15 @@
 namespace ServiceLib.Services;
 
 // Time per request for a short page burst: a new connection followed by four
-// lightweight requests. Only the first and one follow-up are actually sent.
+// lightweight requests. Use the mean of one or two warm observations.
 public readonly record struct WebTiming(int FirstMs, int RepeatMs, int HttpStatus = 0, bool TimedOut = false, int ProxyStatus = 0)
 {
     public bool Retried { get; init; }
     public bool SoftFailure => ProxyStatus == 0 && HttpStatus is 429 or 503;
     public bool Success => FirstMs > 0 && RepeatMs > 0 && !TimedOut && HttpStatus == 0 && ProxyStatus == 0;
-    public double Cost => Success ? (0.2 * FirstMs) + (0.8 * RepeatMs) : 0;
+    public int ThirdMs { get; init; }
+    public double WarmMs => ThirdMs > 0 ? (RepeatMs + (double)ThirdMs) / 2 : RepeatMs;
+    public double Cost => Success ? (0.2 * FirstMs) + (0.8 * WarmMs) : 0;
 }
 
 public record E2eResult(E2eRoute Route, WebTiming Timing)
@@ -75,7 +77,7 @@ public record WebRouteDecision(E2eResult Current, E2eResult Selected, List<E2eRe
     WebRouteReason Reason, WebSwitchMargin? Margin = null, long HoldSeconds = 0,
     int Wins = 0, int RequiredWins = 0, bool Fast = false, int MonthlyBonusMs = 0);
 
-public sealed class WebRoutePolicy
+public sealed partial class WebRoutePolicy
 {
     private const int LeaderLimit = 2;
     private const int ReserveLimit = 12;
@@ -108,6 +110,7 @@ public sealed class WebRoutePolicy
         }
         foreach (var result in results)
         {
+            _refresh.Remove(result.Route.Front.IndexId);
             _attempts[result.Route.Overall?.RouteKey ?? result.Route.History.RouteKey] = now;
         }
         var previous = results.FirstOrDefault(r => r.Route.History.RouteKey == _trial);
@@ -299,6 +302,7 @@ public sealed class WebRoutePolicy
 
         if (active != null)
         {
+            PrepareSchedule(routes, active, shortlist, now);
             selected.Add(active);
             // Cover missing profiles once, including additions after a subscription refresh.
             // Never displace a pending confirmation or repeat the sweep on time-slot changes.
@@ -326,6 +330,18 @@ public sealed class WebRoutePolicy
             Add(routes.Where(r => r != active && r.RetryAt > now && (r.Overall?.BusinessRetryAt ?? 0) <= now)
                 .OrderBy(r => r.History.LastProbe).ThenBy(r => r.Estimate), 1);
         }
+        if (_refresh.Count > 0 && shortlist != null && active != null && !rescue)
+        {
+            // Refresh the new period's historical leaders first, then all
+            // remaining fronts exactly once, even if their scores change.
+            var pending = routes.Where(r => r != active && _refresh.ContainsKey(r.Front.IndexId))
+                .OrderBy(r => _refresh[r.Front.IndexId]);
+            Add(pending, E2eSpeedtestService.ProbeLimit);
+            if (selected.Count > 1)
+            {
+                return selected;
+            }
+        }
         if (shortlist != null && active != null && !rescue
             && (routes.Count > E2eSpeedtestService.ProbeLimit || shortlist.Members.Count >= 3))
         {
@@ -336,14 +352,14 @@ public sealed class WebRoutePolicy
                 .OrderBy(LastAttempt);
             Add(background, options.RotationSlots);
             Add(due.OrderBy(r => Math.Max(r.RetryAt, LastAttempt(r))), 1);
-            Add(members, 2);
+            Add(members, 1);
+            Add(members.OrderBy(LastAttempt), 1);
             Add(ready.Where(r => r.History.RouteKey == _trial), 1);
             if (followUp != null)
             {
                 Add(ready.Where(r => r.History.RouteKey == followUp && Eligible(r)), 1);
             }
-            // Guarantee turnover inside the shortlist before the uncertainty slot.
-            Add(members.OrderBy(LastAttempt), 1);
+            Add(members, 1);
             if (members.Count > 0)
             {
                 var scale = members[0].Estimate;

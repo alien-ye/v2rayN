@@ -89,7 +89,14 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 
     private readonly string _selectorUrl = $"http://{Global.Loopback}:{apiPort}/proxies/{Global.ProxyTag}";
     private readonly WebRoutePolicy _policy = new();
-    private readonly WebPageComparison _page = new();
+    private WebPageComparison _page = new();
+    private readonly WebNetworkChange _network = new();
+
+    private bool NeedsRefresh()
+    {
+        var changed = _policy.Adaptive.Enabled && _round.AdaptivePeak.RefreshOnNetworkChange && _network.Poll();
+        return _policy.Adaptive.Heartbeat(DateTimeOffset.Now, changed);
+    }
     private bool _unreachable;
     private bool _building;
     private volatile WebRoutePools? _pools;
@@ -147,7 +154,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 while (true)
                 {
                     var remaining = until - Environment.TickCount64;
-                    if (remaining <= 0 || _policy.PeriodChanged(DateTimeOffset.Now.Hour))
+                    if (NeedsRefresh() || remaining <= 0 || _policy.PeriodChanged(DateTimeOffset.Now.Hour))
                     {
                         break;
                     }
@@ -215,22 +222,34 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         // worker only so the UI cannot mutate pending wins or page samples.
         _round = _requested;
         _policy.Configure(_round);
-        _page.Configure(_round);
+        NeedsRefresh();
         var local = DateTimeOffset.Now;
         var now = local.ToUnixTimeSeconds();
         var current = await ReadActiveAsync(api, ct);
         _profiles ??= await E2eProfileMap.CreateAsync(plan.Fronts.Append(plan.Exit));
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
-            ECoreType.sing_box, local, ct, _profiles, plan.Sources, _round.Shortlist);
+            ECoreType.sing_box, local, ct, _profiles, plan.Sources, _round.Shortlist, _policy.Adaptive.Enabled);
+        _policy.BeginRound(routes, local);
+        if (_policy.Adaptive.LastRefresh != WebRefreshReason.None)
+        {
+            _page = new();
+        }
+        _page.Configure(_round);
         var burst = Interlocked.Exchange(ref _burstTag, null) == current;
         var active = routes.Single(r => plan.Tag(r.Front) == current);
         _building = routes.Count > E2eSpeedtestService.ProbeLimit && !_policy.AwaitingConfirmation
             && routes.Any(r => r.LastProbe == 0);
         var initialEvidence = _failures.Snapshot(Environment.TickCount64);
         var followUp = _policy.Holding(now) ? null : _page.FollowUp(active, now);
-        var shortlist = WebShortlist.Build(routes, local, _round);
+        var shortlist = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
         var selected = _policy.Select(routes, now, active, _unreachable, followUp, shortlist);
         var results = await E2eSpeedtestService.MeasureAsync(selected, now, ProbeAsync, ct, active, _round.JitterFactor);
+        if (NeedsRefresh())
+        {
+            // Do not save timeouts that span sleep or a network handover.
+            _building = true;
+            return;
+        }
         _unreachable = results.All(r => !r.Timing.Success && !r.Timing.SoftFailure);
         await E2eSpeedtestService.SaveAsync(results);
         if (_round != _requested)
@@ -308,7 +327,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             }
         }
 
-        var updated = WebShortlist.Build(routes, local, _round);
+        _policy.Adaptive.Observe(results, now, cooldownMinutes > 0 ? active : null);
+        var updated = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
         _policy.ObserveRotation(results, next.Route, updated, now);
         var pools = WebRoutePolicy.Pools(routes, next.Route, now, _round, updated);
         if (updated != null)

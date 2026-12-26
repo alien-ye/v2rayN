@@ -158,6 +158,34 @@ The optional top-level object in `guiConfigs/e2e-routing.json` defaults to the f
 - Shortlist members receive more probes. A newly successful outsider can challenge immediately under the normal confirmation rules. Live failover can use a successful backup from either pool. Eligibility in the shortlist alone never forces a switch. The historical rank shown separately still uses the current three-hour slot or overall history.
 - Related implementations include [Mihomo latency tolerance](https://github.com/MetaCubeX/mihomo/blob/Meta/adapter/outboundgroup/urltest.go), [Envoy passive and active failure detection](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/outlier) and [RON route hysteresis](https://web.mit.edu/6.1800/www/readings/papers/ron.pdf). These parameters are local engineering defaults.
 
+## Adaptive peak and catch-up checks
+
+Merge this top-level object into `guiConfigs/e2e-routing.json` alongside `Shortlist`. Omitted fields use the defaults below. Settings reload between batches. Invalid settings keep the last valid values. Both features must be enabled for adaptive behavior.
+
+```json
+{
+  "AdaptivePeak": {
+    "Enabled": true,
+    "LatencyIncreasePercent": 30,
+    "FailureRatePercent": 25,
+    "JitterMultiplier": 1.5,
+    "EnterConfirmRounds": 2,
+    "ExitConfirmRounds": 3,
+    "EvidenceTimeoutMinutes": 10,
+    "PeakCoverageMinutes": 30,
+    "ResumeRefreshMinutes": 30,
+    "StartupRefreshMinutes": 60,
+    "RefreshOnNetworkChange": true
+  }
+}
+```
+
+- Local hours seed the mode. Compare each route with its own stable normal slots from the last week, falling back to overall history. Freeze references until the worker, network, or detection settings reset. A batch needs four comparable routes across at least two subscriptions and two successes. Soft errors and confirmation pairs cannot vote.
+- A median cost rise of 30%, median jitter ratio of 1.5 (20 ms reference floor), or 25% hard failures must affect multiple subscriptions. Circuit trips on two subscriptions within ten minutes also count. Two bad votes confirm congestion, three healthy votes confirm recovery. After ten minutes without enough evidence, clear pending votes and keep the confirmed mode. Confirmed congestion can continue past midnight. A single subscription relies on the clock.
+- Normal and peak rolling coverage targets default to 60 and 30 minutes. The shorter target applies during peak if rolling coverage is enabled. A mode change, clock boundary, missed boundary on startup or stale history starts a batched refresh. With no history, discovery handles startup. A worker heartbeat gap of at least 30 minutes or a stable gateway/interface change also triggers one pass. Network checks compare local data in memory only. Shortlist.RefreshSeconds set to zero suppresses extra passes. Cooldowns and switch confirmation still apply.
+
+在原 JSON 顶层合并 AdaptivePeak，保留其他设置。默认离上次探测满 60 分钟或启动时跨过时段边界就补测。运行中暂停满 30 分钟、网络变化经两次采样确认、拥堵或恢复得到确认时也会分批复测。日志显示可比样本、失败数、延迟与抖动相对基线的比值和补测原因。补测不会强制切换线路。
+
 ## Reading a decision
 
 **Tested 9/108** means nine probes out of 108 candidate routes. **Explored** counts distinct routes with a retained probe attempt, including failures. The current-round rank uses only successful live observations. It includes first and repeat times and adjusted cost for the top two. The reason line reports whether the minimum hold, bounded threshold, a confirmation, a failure or a 16 KiB comparison determined the choice. Gains are relative to the route before a switch. Both adjusted and live gains must clear the margin in a normal latency-based switch.

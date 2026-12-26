@@ -1983,6 +1983,42 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2ePeriodRefresh" xml:space="preserve">
     <value> · Period refresh {0}/{1}</value>
   </data>
+  <data name="E2eAdaptiveSummary" xml:space="preserve">
+    <value> · {0} · comparable {1}, failed {2}, latency vs baseline {3}, jitter ×{4}</value>
+  </data>
+  <data name="E2eLoadNormal" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="E2eLoadRising" xml:space="preserve">
+    <value>Rising</value>
+  </data>
+  <data name="E2eLoadPeak" xml:space="preserve">
+    <value>Peak</value>
+  </data>
+  <data name="E2eLoadRecovering" xml:space="preserve">
+    <value>Recovering</value>
+  </data>
+  <data name="E2eNoQuorum" xml:space="preserve">
+    <value> · Insufficient evidence</value>
+  </data>
+  <data name="E2eRefreshStartup" xml:space="preserve">
+    <value>Startup</value>
+  </data>
+  <data name="E2eRefreshResume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="E2eRefreshNetwork" xml:space="preserve">
+    <value>Network change</value>
+  </data>
+  <data name="E2eRefreshBoundary" xml:space="preserve">
+    <value>Schedule boundary</value>
+  </data>
+  <data name="E2eRefreshCongestion" xml:space="preserve">
+    <value>Congestion</value>
+  </data>
+  <data name="E2eRefreshRecovery" xml:space="preserve">
+    <value>Recovery</value>
+  </data>
   <data name="E2ePools" xml:space="preserve">
     <value>Active 1 · Leaders {0} · Reserve {1} · Rotation {2} · Recheck {3} · Cooling {4} · Unseen {5} · Stale {6} · Unstable {7}</value>
   </data>

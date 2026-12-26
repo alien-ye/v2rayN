@@ -103,6 +103,7 @@ public partial class E2ePoolsWindow
         int Number(string key) => int.TryParse(_fields[key].Text, out var value) ? value : -1;
         return new()
         {
+            AdaptivePeak = CoreManager.Instance.E2eSettings.AdaptivePeak,
             Shortlist = CoreManager.Instance.E2eSettings.Shortlist,
             CircuitBreaker = CoreManager.Instance.E2eSettings.CircuitBreaker,
             MonthlyBonusMs = Number("MonthlyBonusMs"),

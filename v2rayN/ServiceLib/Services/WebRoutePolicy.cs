@@ -142,6 +142,7 @@ public sealed partial class WebRoutePolicy
             return;
         }
         _settings = WebRouteSettings.Validated(settings);
+        Adaptive.Configure(_settings);
         _trial = null;
         _degradedRounds = 0;
         // A pending win cannot count towards a newly configured threshold.

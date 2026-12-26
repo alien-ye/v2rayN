@@ -150,7 +150,7 @@ public static class E2eSpeedtestService
     public static async Task<List<E2eRoute>> LoadRoutesAsync(List<ProfileItem> fronts, ProfileItem exit,
         SpeedTestItem settings, ECoreType? forcedCore, DateTimeOffset local, CancellationToken ct,
         E2eProfileMap? map = null, IReadOnlyDictionary<string, WebRouteSource>? sources = null,
-        WebShortlistSettings? shortlist = null)
+        WebShortlistSettings? shortlist = null, bool allPeriods = false)
     {
         var db = SQLiteHelper.Instance;
         var cutoff = local.AddDays(-30).ToUnixTimeSeconds();
@@ -171,7 +171,7 @@ public static class E2eSpeedtestService
 
         await map.MigrateHistoryAsync(candidates, exit, settings, ct);
         var routes = new List<E2eRoute>();
-        var slots = Enumerable.Range(0, 8).Where(i => i == local.Hour / 3
+        var slots = Enumerable.Range(0, 8).Where(i => allPeriods || i == local.Hour / 3
             || (shortlist is { Enabled: true } && shortlist.IsPeak(i * 3) == shortlist.IsPeak(local.Hour))).ToList();
         foreach (var chunk in candidates.Keys.Chunk(Global.SqliteMaxBatchSize / (1 + slots.Count)))
         {

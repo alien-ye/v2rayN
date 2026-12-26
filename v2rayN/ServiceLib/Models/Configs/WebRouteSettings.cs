@@ -48,9 +48,32 @@ public sealed record WebShortlistSettings
         && MinSuccesses is >= 2 and <= 5 && ReliabilityPercent is >= 50 and <= 100;
 }
 
+public sealed record WebAdaptiveSettings
+{
+    public bool Enabled { get; init; } = true;
+    public int LatencyIncreasePercent { get; init; } = 30;
+    public int FailureRatePercent { get; init; } = 25;
+    public double JitterMultiplier { get; init; } = 1.5;
+    public int EnterConfirmRounds { get; init; } = 2;
+    public int ExitConfirmRounds { get; init; } = 3;
+    public int EvidenceTimeoutMinutes { get; init; } = 10;
+    public int PeakCoverageMinutes { get; init; } = 30;
+    public int ResumeRefreshMinutes { get; init; } = 30;
+    public int StartupRefreshMinutes { get; init; } = 60;
+    public bool RefreshOnNetworkChange { get; init; } = true;
+
+    [JsonIgnore]
+    public bool IsValid => LatencyIncreasePercent is >= 5 and <= 300 && FailureRatePercent is >= 5 and <= 100
+        && JitterMultiplier is >= 1.1 and <= 10 && EnterConfirmRounds is >= 1 and <= 10
+        && ExitConfirmRounds is >= 1 and <= 10
+        && EvidenceTimeoutMinutes is >= 1 and <= 1440 && PeakCoverageMinutes is >= 1 and <= 1440
+        && ResumeRefreshMinutes is >= 1 and <= 1440 && StartupRefreshMinutes is >= 1 and <= 1440;
+}
+
 [Serializable]
 public sealed record WebRouteSettings
 {
+    public WebAdaptiveSettings AdaptivePeak { get; init; } = new();
     public WebShortlistSettings Shortlist { get; init; } = new();
     public WebCircuitSettings CircuitBreaker { get; init; } = new();
     public int MonthlyBonusMs { get; init; } = 5;
@@ -69,7 +92,8 @@ public sealed record WebRouteSettings
     public int IntervalMinutes { get; init; } = 5;
 
     [JsonIgnore]
-    public bool IsValid => Shortlist is { IsValid: true } && CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15
+    public bool IsValid => AdaptivePeak is { IsValid: true } && Shortlist is { IsValid: true }
+        && CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15
         && MinimumMs is >= 1 and <= 1000 && MaximumMs >= MinimumMs && MaximumMs <= 1000
         && StaleMinutes is >= 5 and <= 180 && ReserveJitterMs is >= 10 and <= 500
         && SamplePenaltyMs is >= 0 and <= 200 && TimeoutSeconds is >= 2 and <= 10

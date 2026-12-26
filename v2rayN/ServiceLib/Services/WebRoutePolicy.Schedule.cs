@@ -6,6 +6,18 @@ public sealed partial class WebRoutePolicy
     private bool? _peak;
     private int _refreshTotal;
     private int _cadence;
+    private WebRefreshReason _requestedRefresh;
+    private WebRefreshReason _reason;
+    public WebAdaptivePeak Adaptive { get; } = new();
+
+    public void BeginRound(List<E2eRoute> routes, DateTimeOffset local)
+    {
+        _requestedRefresh = Adaptive.Begin(routes, local);
+    }
+
+    private int CoverageMinutes => Adaptive.Enabled && Adaptive.Peak && _settings.Shortlist.CoverageMinutes > 0
+        ? Math.Min(_settings.AdaptivePeak.PeakCoverageMinutes, _settings.Shortlist.CoverageMinutes)
+        : _settings.Shortlist.CoverageMinutes;
 
     public bool PeriodChanged(int hour) =>
         _settings.Shortlist.Enabled && _peak.HasValue && _peak.Value != _settings.Shortlist.IsPeak(hour);
@@ -23,8 +35,14 @@ public sealed partial class WebRoutePolicy
         }
 
         var eligible = routes.Where(r => r == active || r.RetryAt <= now).ToList();
-        var changed = _peak.HasValue && _peak != shortlist.Peak;
-        _peak = shortlist.Peak;
+        var clock = shortlist.ClockPeak ?? shortlist.Peak;
+        var changed = _requestedRefresh != WebRefreshReason.None || (_peak.HasValue && _peak != clock);
+        _peak = clock;
+        if (changed)
+        {
+            _reason = _requestedRefresh == WebRefreshReason.None ? WebRefreshReason.Boundary : _requestedRefresh;
+            _requestedRefresh = WebRefreshReason.None;
+        }
         if (options.RefreshSeconds == 0 || changed || _refresh.Count == 0)
         {
             _refresh.Clear();
@@ -35,6 +53,8 @@ public sealed partial class WebRoutePolicy
             // Wins and trials from the departing period cannot count toward
             // the new comparison. Keep the live selector and its hold timer.
             _challenger = _trial = null;
+            _baseline.Clear();
+            _degradedRounds = 0;
             _wins = 0;
             if (options.RefreshSeconds > 0)
             {
@@ -60,11 +80,13 @@ public sealed partial class WebRoutePolicy
         {
             var outsiders = eligible.Count(r => r != active && !shortlist.Members.Contains(r));
             var batches = Math.Max(1, (outsiders + options.RotationSlots - 1) / options.RotationSlots);
-            _cadence = Math.Clamp(options.CoverageMinutes * 60 / batches, 60, _cadence);
+            _cadence = Math.Clamp(CoverageMinutes * 60 / batches, 60, _cadence);
         }
     }
 
-    private int Cadence => _refresh.Count > 0 ? _settings.Shortlist.RefreshSeconds : _cadence;
+    private int Cadence => Adaptive.Pending != WebRefreshReason.None ? 5
+        : _refresh.Count > 0 ? _settings.Shortlist.RefreshSeconds
+        : Adaptive.Transitioning ? Math.Min(_cadence, 30) : _cadence;
 
     // Start-to-start budget, with breathing room after slow batches. Never
     // overlap probes or try to replay missed intervals after a long pause.
@@ -76,15 +98,24 @@ public sealed partial class WebRoutePolicy
     public string ScheduleSummary(List<E2eRoute> routes, long now)
     {
         var text = "";
-        var minutes = _settings.Shortlist.CoverageMinutes;
+        var minutes = CoverageMinutes;
+        if (Adaptive.Enabled)
+        {
+            var ratio = Adaptive.LatencyRatio?.ToString("P0") ?? "—";
+            var jitter = Adaptive.JitterRatio?.ToString("F1") ?? "—";
+            text = string.Format(AutoE2ePlan.Text("AdaptiveSummary"), AutoE2ePlan.Text("Load" + Adaptive.State),
+                Adaptive.Comparable, Adaptive.Failed, ratio, jitter)
+                + (Adaptive.Inconclusive ? AutoE2ePlan.Text("NoQuorum") : "");
+        }
         if (minutes > 0)
         {
             var eligible = routes.Where(r => r.RetryAt <= now).ToList();
             var recent = eligible.Count(r => LastAttempt(r) > 0 && now - LastAttempt(r) <= minutes * 60);
-            text = string.Format(AutoE2ePlan.Text("RecentCoverage"), minutes, recent, eligible.Count, Cadence);
+            text += string.Format(AutoE2ePlan.Text("RecentCoverage"), minutes, recent, eligible.Count, Cadence);
         }
         if (_refreshTotal > 0)
         {
+            text += " · " + AutoE2ePlan.Text("Refresh" + _reason);
             text += string.Format(AutoE2ePlan.Text("PeriodRefresh"), _refreshTotal - _refresh.Count, _refreshTotal);
         }
         return text;

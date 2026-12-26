@@ -3,7 +3,10 @@ namespace ServiceLib.Services;
 // A probe priority, never a selector allowlist. Only an actual probe can win.
 public sealed record WebShortlist(bool Peak, int Limit, List<E2eRoute> Members)
 {
-    public static WebShortlist? Build(List<E2eRoute> routes, DateTimeOffset local, WebRouteSettings settings)
+    public bool? ClockPeak { get; init; }
+
+    public static WebShortlist? Build(List<E2eRoute> routes, DateTimeOffset local, WebRouteSettings settings,
+        bool? measuredPeak = null)
     {
         var options = settings.Shortlist;
         if (!options.Enabled)
@@ -12,7 +15,7 @@ public sealed record WebShortlist(bool Peak, int Limit, List<E2eRoute> Members)
         }
 
         var now = local.ToUnixTimeSeconds();
-        var peak = options.IsPeak(local.Hour);
+        var peak = measuredPeak ?? options.IsPeak(local.Hour);
         var limit = peak ? options.PeakSize : options.NormalSize;
         double Score(E2eRoute route)
         {
@@ -38,7 +41,10 @@ public sealed record WebShortlist(bool Peak, int Limit, List<E2eRoute> Members)
             double best = double.PositiveInfinity;
             foreach (var (slot, h) in route.Slots)
             {
-                if (options.IsPeak(slot * 3) != peak || now - h.LastProbe > 7 * 86400
+                // Keep actual measurements in their wall-clock bucket. A fresh
+                // live result can outrank a prior from the other time of day.
+                var live = slot == local.Hour / 3 && now - h.LastProbe <= settings.StaleMinutes * 60;
+                if ((!live && options.IsPeak(slot * 3) != peak) || now - h.LastProbe > 7 * 86400
                     || h.Strikes != 0 || h.TypicalMs <= 0 || h.JitterMs > settings.ReserveJitterMs
                     || h.Reliability < options.ReliabilityPercent / 100d || h.Samples < options.MinSuccesses)
                 {
@@ -70,6 +76,6 @@ public sealed record WebShortlist(bool Peak, int Limit, List<E2eRoute> Members)
 
         var members = routes.Select(r => (Route: r, Score: Score(r))).Where(x => double.IsFinite(x.Score))
             .OrderBy(x => x.Score).Take(limit).Select(x => x.Route).ToList();
-        return new(peak, limit, members);
+        return new(peak, limit, members) { ClockPeak = options.IsPeak(local.Hour) };
     }
 }

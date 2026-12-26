@@ -1975,6 +1975,42 @@
   <data name="E2ePeriodRefresh" xml:space="preserve">
     <value> · 时段复测 {0}/{1}</value>
   </data>
+  <data name="E2eAdaptiveSummary" xml:space="preserve">
+    <value> · {0} · 可比 {1} 条，失败 {2} 条，延迟为基线的 {3}，抖动 ×{4}</value>
+  </data>
+  <data name="E2eLoadNormal" xml:space="preserve">
+    <value>正常</value>
+  </data>
+  <data name="E2eLoadRising" xml:space="preserve">
+    <value>拥堵确认中</value>
+  </data>
+  <data name="E2eLoadPeak" xml:space="preserve">
+    <value>高峰</value>
+  </data>
+  <data name="E2eLoadRecovering" xml:space="preserve">
+    <value>恢复确认中</value>
+  </data>
+  <data name="E2eNoQuorum" xml:space="preserve">
+    <value> · 证据不足</value>
+  </data>
+  <data name="E2eRefreshStartup" xml:space="preserve">
+    <value>启动补测</value>
+  </data>
+  <data name="E2eRefreshResume" xml:space="preserve">
+    <value>唤醒补测</value>
+  </data>
+  <data name="E2eRefreshNetwork" xml:space="preserve">
+    <value>网络变化</value>
+  </data>
+  <data name="E2eRefreshBoundary" xml:space="preserve">
+    <value>时段切换</value>
+  </data>
+  <data name="E2eRefreshCongestion" xml:space="preserve">
+    <value>拥堵重选</value>
+  </data>
+  <data name="E2eRefreshRecovery" xml:space="preserve">
+    <value>恢复重选</value>
+  </data>
   <data name="E2ePools" xml:space="preserve">
     <value>当前 1 · 最优池 {0} · 备用池 {1} · 轮换池 {2} · 待复测 {3} · 冷却池 {4} · 未测 {5} · 过期 {6} · 高抖动 {7}</value>
   </data>

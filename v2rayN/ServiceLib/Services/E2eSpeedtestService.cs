@@ -2,6 +2,7 @@ namespace ServiceLib.Services;
 
 public record E2eRoute(ProfileItem Front, ProfileItem Exit, ECoreType Core, E2eRouteHistory History)
 {
+    public IReadOnlyDictionary<int, E2eRouteHistory> Slots { get; init; } = new Dictionary<int, E2eRouteHistory>();
     public WebRouteSource Source { get; init; } = WebRouteSource.Unknown;
     public E2eRouteHistory? Overall { get; init; }
     // Connectivity failures carry across time slots. Congestion stays local to its slot.
@@ -148,7 +149,8 @@ public static class E2eSpeedtestService
 
     public static async Task<List<E2eRoute>> LoadRoutesAsync(List<ProfileItem> fronts, ProfileItem exit,
         SpeedTestItem settings, ECoreType? forcedCore, DateTimeOffset local, CancellationToken ct,
-        E2eProfileMap? map = null, IReadOnlyDictionary<string, WebRouteSource>? sources = null)
+        E2eProfileMap? map = null, IReadOnlyDictionary<string, WebRouteSource>? sources = null,
+        WebShortlistSettings? shortlist = null)
     {
         var db = SQLiteHelper.Instance;
         var cutoff = local.AddDays(-30).ToUnixTimeSeconds();
@@ -169,18 +171,22 @@ public static class E2eSpeedtestService
 
         await map.MigrateHistoryAsync(candidates, exit, settings, ct);
         var routes = new List<E2eRoute>();
-        foreach (var chunk in candidates.Keys.Chunk(Global.SqliteMaxBatchSize / 2))
+        var slots = Enumerable.Range(0, 8).Where(i => i == local.Hour / 3
+            || (shortlist is { Enabled: true } && shortlist.IsPeak(i * 3) == shortlist.IsPeak(local.Hour))).ToList();
+        foreach (var chunk in candidates.Keys.Chunk(Global.SqliteMaxBatchSize / (1 + slots.Count)))
         {
             ct.ThrowIfCancellationRequested();
-            var keys = chunk.Concat(chunk.Select(k => PeriodKey(k, local))).ToList();
+            var keys = chunk.Concat(chunk.SelectMany(k => slots.Select(i => $"{k}:{i}"))).ToList();
             var history = (await db.TableAsync<E2eRouteHistory>().Where(h => keys.Contains(h.RouteKey))
                 .ToListAsync()).ToDictionary(h => h.RouteKey);
             E2eRouteHistory Lookup(string key) => history.GetValueOrDefault(key) ?? new() { RouteKey = key };
             foreach (var key in chunk)
             {
                 var (front, core) = candidates[key];
-                routes.Add(new E2eRoute(front, exit, core, Lookup(PeriodKey(key, local)))
+                var periods = slots.ToDictionary(i => i, i => Lookup($"{key}:{i}"));
+                routes.Add(new E2eRoute(front, exit, core, periods[local.Hour / 3])
                 {
+                    Slots = periods,
                     Overall = Lookup(key),
                     Source = sources?.GetValueOrDefault(front.IndexId) ?? WebRouteSource.Unknown
                 });

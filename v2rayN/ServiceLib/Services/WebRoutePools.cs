@@ -12,7 +12,8 @@ public record WebPoolRow(string Name, WebPool Kind, int Rank, double Estimate, d
     public bool Matches(string filter) => new[] { Name, Pool, Subscription, PolicyGroup }
         .Any(s => s.Contains(filter, StringComparison.OrdinalIgnoreCase));
 
-    public string Pool => AutoE2ePlan.Text("Pool" + Kind);
+    public bool Featured { get; init; }
+    public string Pool => (Featured ? AutoE2ePlan.Text("Featured") + " · " : "") + AutoE2ePlan.Text("Pool" + Kind);
     public string Position => Rank == 0 ? "—" : Rank.ToString();
     public string Score => double.IsFinite(Estimate) ? Estimate.ToString("0.0") : "—";
     public string Jitter => double.IsFinite(Estimate) ? JitterMs.ToString("0.0") : "—";
@@ -31,7 +32,8 @@ public record WebRoutePools(IReadOnlyList<WebPoolRow> Rows, long Updated)
     public string Title => AutoE2ePlan.Text(Explored < Total ? "BuildingTitle" : "ReadyTitle");
     public int Explored => Rows.Count(r => r.LastProbe > 0);
     public int Count(WebPool kind) => Rows.Count(r => r.Kind == kind);
-    public string Summary => string.Format(AutoE2ePlan.Text("Pools"), Count(WebPool.Leader),
+    public string ShortlistSummary { get; init; } = "";
+    public string Summary => (ShortlistSummary.Length > 0 ? ShortlistSummary + " · " : "") + string.Format(AutoE2ePlan.Text("Pools"), Count(WebPool.Leader),
         Count(WebPool.Reserve), Count(WebPool.Rotation), Count(WebPool.Recheck), Count(WebPool.Cooling), Count(WebPool.Unseen),
         Count(WebPool.Stale), Count(WebPool.Unstable));
     public string Progress => string.Format(AutoE2ePlan.Text("Progress"), Explored, Total,

@@ -21,9 +21,32 @@ public sealed record WebCircuitSettings
         && MaxCooldownMinutes >= CooldownMinutes && MaxCooldownMinutes <= 2880;
 }
 
+public sealed record WebShortlistSettings
+{
+    public bool Enabled { get; init; } = true;
+    public int NormalSize { get; init; } = 11;
+    public int PeakSize { get; init; } = 8;
+    public int PeakStartHour { get; init; } = 18;
+    public int PeakEndHour { get; init; } = 24;
+    public int RotationSlots { get; init; } = 2;
+    public int RotationMinutes { get; init; } = 30;
+    public int MinSuccesses { get; init; } = 3;
+    public int ReliabilityPercent { get; init; } = 80;
+
+    public bool IsPeak(int hour) => hour >= PeakStartHour && hour < PeakEndHour;
+
+    [JsonIgnore]
+    public bool IsValid => NormalSize is >= 2 and <= 100 && PeakSize is >= 2 and <= 100
+        && PeakStartHour >= 0 && PeakEndHour <= 24 && PeakStartHour < PeakEndHour
+        && PeakStartHour % 3 == 0 && PeakEndHour % 3 == 0
+        && RotationSlots is >= 1 and <= 4 && RotationMinutes is >= 5 and <= 1440
+        && MinSuccesses is >= 2 and <= 5 && ReliabilityPercent is >= 50 and <= 100;
+}
+
 [Serializable]
 public sealed record WebRouteSettings
 {
+    public WebShortlistSettings Shortlist { get; init; } = new();
     public WebCircuitSettings CircuitBreaker { get; init; } = new();
     public int MonthlyBonusMs { get; init; } = 5;
     public int MinimumMs { get; init; } = 15;
@@ -41,7 +64,7 @@ public sealed record WebRouteSettings
     public int IntervalMinutes { get; init; } = 5;
 
     [JsonIgnore]
-    public bool IsValid => CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15
+    public bool IsValid => Shortlist is { IsValid: true } && CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15
         && MinimumMs is >= 1 and <= 1000 && MaximumMs >= MinimumMs && MaximumMs <= 1000
         && StaleMinutes is >= 5 and <= 180 && ReserveJitterMs is >= 10 and <= 500
         && SamplePenaltyMs is >= 0 and <= 200 && TimeoutSeconds is >= 2 and <= 10

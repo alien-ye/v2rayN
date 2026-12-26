@@ -31,7 +31,7 @@
                   CanUserResizeColumns="True" HeadersVisibility="Column">
             <DataGrid.Columns>
                 <DataGridTextColumn Width="58" Binding="{Binding Position}" />
-                <DataGridTextColumn Width="84" Binding="{Binding Pool}" />
+                <DataGridTextColumn Width="168" Binding="{Binding Pool}" />
                 <DataGridTextColumn Width="95" Binding="{Binding Subscription}" />
                 <DataGridTextColumn Width="*" MinWidth="190" Binding="{Binding Name}" />
                 <DataGridTextColumn Width="224" Binding="{Binding PolicyGroup}" />

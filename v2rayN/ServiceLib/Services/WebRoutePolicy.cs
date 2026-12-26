@@ -90,6 +90,47 @@ public sealed class WebRoutePolicy
     private string? _incumbent;
     private long _pendingSince;
     private long _lastSwitch;
+    private readonly Dictionary<string, long> _attempts = new();
+    private string? _trial;
+    private int _trialRounds;
+
+    private long LastAttempt(E2eRoute r) =>
+        Math.Max(r.LastProbe, _attempts.GetValueOrDefault(r.Overall?.RouteKey ?? r.History.RouteKey));
+
+    // Persist scheduling attempts in this worker only. A soft failure must
+    // yield its place in the queue without making the actual score fresh.
+    public void ObserveRotation(List<E2eResult> results, E2eRoute active, WebShortlist? list, long now)
+    {
+        if (list == null)
+        {
+            _trial = null;
+            return;
+        }
+        foreach (var result in results)
+        {
+            _attempts[result.Route.Overall?.RouteKey ?? result.Route.History.RouteKey] = now;
+        }
+        var previous = results.FirstOrDefault(r => r.Route.History.RouteKey == _trial);
+        if (previous != null)
+        {
+            if (previous.Timing.Success && previous.Route.History.Strikes == 0
+                && !list.Members.Contains(previous.Route) && --_trialRounds > 0)
+            {
+                return;
+            }
+            _trial = null;
+        }
+        var reference = results.Where(r => r.Timing.Success && (r.Route == active || list.Members.Contains(r.Route)))
+            .Select(r => r.Timing.Cost).DefaultIfEmpty(double.PositiveInfinity).Min();
+        var candidate = results.Where(r => r != previous && r.Route != active && r.Timing.Success
+            && r.Route.RetryAt == 0 && r.Route.History.Strikes == 0 && !list.Members.Contains(r.Route)
+            && r.Timing.Cost <= reference * 1.15).MinBy(r => r.Timing.Cost);
+        if (candidate != null)
+        {
+            _trial = candidate.Route.History.RouteKey;
+            _trialRounds = _settings.Shortlist.MinSuccesses - 1;
+        }
+    }
 
     public void Configure(WebRouteSettings settings)
     {
@@ -98,6 +139,7 @@ public sealed class WebRoutePolicy
             return;
         }
         _settings = WebRouteSettings.Validated(settings);
+        _trial = null;
         _degradedRounds = 0;
         // A pending win cannot count towards a newly configured threshold.
         _challenger = null;
@@ -160,7 +202,8 @@ public sealed class WebRoutePolicy
 
     // Rebuild after every batch. The live route has a separate slot and never
     // consumes one of the two leader slots, even when it ranks first overall.
-    public static WebRoutePools Pools(List<E2eRoute> routes, E2eRoute active, long now, WebRouteSettings? options = null)
+    public static WebRoutePools Pools(List<E2eRoute> routes, E2eRoute active, long now, WebRouteSettings? options = null,
+        WebShortlist? shortlist = null)
     {
         var settings = options ?? new WebRouteSettings();
         var ranks = RankedAlternatives(routes, null, now, settings).Select((route, index) => (route, rank: index + 1))
@@ -203,10 +246,15 @@ public sealed class WebRoutePolicy
                 route.Statistics.JitterMs, route.Statistics.Reliability, route.Statistics.Samples,
                 route.LastProbe, route.RetryAt)
             {
+                Featured = shortlist?.Members.Contains(route) == true,
                 Source = route.Source
             };
         }).OrderBy(r => r.Rank == 0 ? int.MaxValue : r.Rank).ThenBy(r => r.Kind).ThenBy(r => r.RetryAt).ToList();
-        return new WebRoutePools(rows, now);
+        return new WebRoutePools(rows, now)
+        {
+            ShortlistSummary = shortlist == null ? "" : string.Format(
+                AutoE2ePlan.Text(shortlist.Peak ? "PeakList" : "NormalList"), shortlist.Members.Count, shortlist.Limit)
+        };
     }
 
     // UCB-inspired priority for ONE probe slot only. The five-observation history
@@ -220,7 +268,8 @@ public sealed class WebRoutePolicy
         return (scale / (scale + route.Estimate)) + bonus;
     }
 
-    public List<E2eRoute> Select(IEnumerable<E2eRoute> candidates, long now, E2eRoute? active = null, bool rescue = false, string? followUp = null)
+    public List<E2eRoute> Select(IEnumerable<E2eRoute> candidates, long now, E2eRoute? active = null, bool rescue = false, string? followUp = null,
+        WebShortlist? shortlist = null)
     {
         var routes = candidates.DistinctBy(r => r.History.RouteKey).ToList();
         var ready = routes.Where(r => r.RetryAt == 0 && r != active).ToList();
@@ -276,6 +325,48 @@ public sealed class WebRoutePolicy
             // During an outage, try a previously working backup even if it is still cooling.
             Add(routes.Where(r => r != active && r.RetryAt > now && (r.Overall?.BusinessRetryAt ?? 0) <= now)
                 .OrderBy(r => r.History.LastProbe).ThenBy(r => r.Estimate), 1);
+        }
+        if (shortlist != null && active != null && !rescue
+            && (routes.Count > E2eSpeedtestService.ProbeLimit || shortlist.Members.Count >= 3))
+        {
+            var options = _settings.Shortlist;
+            var members = shortlist.Members.Where(ready.Contains).ToList();
+            // Guarantee a background turn even if the shortlist is full.
+            var background = ready.Where(r => !members.Contains(r) && now - LastAttempt(r) >= options.RotationMinutes * 60)
+                .OrderBy(LastAttempt);
+            Add(background, options.RotationSlots);
+            Add(due.OrderBy(r => Math.Max(r.RetryAt, LastAttempt(r))), 1);
+            Add(members, 2);
+            Add(ready.Where(r => r.History.RouteKey == _trial), 1);
+            if (followUp != null)
+            {
+                Add(ready.Where(r => r.History.RouteKey == followUp && Eligible(r)), 1);
+            }
+            // Guarantee turnover inside the shortlist before the uncertainty slot.
+            Add(members.OrderBy(LastAttempt), 1);
+            if (members.Count > 0)
+            {
+                var scale = members[0].Estimate;
+                if (double.IsFinite(scale))
+                {
+                    Add(members.Where(r => double.IsFinite(r.Estimate))
+                        .OrderByDescending(r => ProbePriority(r, now, scale, routes.Count)), 1);
+                }
+            }
+            Add(members.OrderBy(LastAttempt), E2eSpeedtestService.ProbeLimit);
+            // Bootstrap thin periods with promising provisional candidates.
+            // Once the list is populated unused budget stays unused.
+            if (shortlist.Members.Count < shortlist.Limit)
+            {
+                Add(ready.Where(r => r.Statistics.Strikes == 0 && double.IsFinite(r.Estimate)
+                    && r.History.Samples < options.MinSuccesses)
+                    .OrderBy(r => r.RankCost(_settings)), E2eSpeedtestService.ProbeLimit);
+            }
+            if (selected.Count < 3)
+            {
+                Add(ready.OrderBy(LastAttempt), 3 - selected.Count);
+            }
+            return selected;
         }
         Add(leaders, LeaderLimit);
         var stale = ready.Where(r => Eligible(r) && !Fresh(r, now, _settings))

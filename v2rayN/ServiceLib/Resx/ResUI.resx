@@ -1965,6 +1965,15 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eProgress" xml:space="preserve">
     <value>Explored {0}/{1} ({2:P1})</value>
   </data>
+  <data name="E2eFeatured" xml:space="preserve">
+    <value>Featured</value>
+  </data>
+  <data name="E2eNormalList" xml:space="preserve">
+    <value>Normal shortlist {0}/{1}</value>
+  </data>
+  <data name="E2ePeakList" xml:space="preserve">
+    <value>Peak shortlist {0}/{1}</value>
+  </data>
   <data name="E2ePools" xml:space="preserve">
     <value>Active 1 · Leaders {0} · Reserve {1} · Rotation {2} · Recheck {3} · Cooling {4} · Unseen {5} · Stale {6} · Unstable {7}</value>
   </data>

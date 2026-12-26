@@ -22,6 +22,7 @@ public class E2eRouteHistory
     public long LastBusinessTrip { get; set; }
     public int BusinessTrips { get; set; }
     public long BusinessRetryAt { get; set; }
+    public int RecoverySuccesses { get; set; }
 
     public int Trip(long now, WebCircuitSettings settings)
     {
@@ -30,6 +31,7 @@ public class E2eRouteHistory
             BusinessTrips = 0;
         }
         LastBusinessTrip = now;
+        RecoverySuccesses = 0;
         BusinessTrips = Math.Clamp(BusinessTrips + 1, 1, 13);
         var minutes = Math.Min(settings.MaxCooldownMinutes, settings.CooldownMinutes << (BusinessTrips - 1));
         BusinessRetryAt = now + 60L * minutes;
@@ -39,6 +41,10 @@ public class E2eRouteHistory
     public void Record(long now, double cost, bool slow, bool timedOut = false)
     {
         var success = cost > 0;
+        if (LastBusinessTrip > 0 && now >= BusinessRetryAt && RecoverySuccesses < 5)
+        {
+            RecoverySuccesses = success ? RecoverySuccesses + 1 : 0;
+        }
         Reliability = Samples == 0 ? (success ? 1 : 0) : (0.75 * Reliability) + (success ? 0.25 : 0);
         Samples++;
         LastProbe = now;

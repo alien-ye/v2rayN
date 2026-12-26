@@ -220,14 +220,15 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var current = await ReadActiveAsync(api, ct);
         _profiles ??= await E2eProfileMap.CreateAsync(plan.Fronts.Append(plan.Exit));
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
-            ECoreType.sing_box, local, ct, _profiles, plan.Sources);
+            ECoreType.sing_box, local, ct, _profiles, plan.Sources, _round.Shortlist);
         var burst = Interlocked.Exchange(ref _burstTag, null) == current;
         var active = routes.Single(r => plan.Tag(r.Front) == current);
         _building = routes.Count > E2eSpeedtestService.ProbeLimit && !_policy.AwaitingConfirmation
             && routes.Any(r => r.LastProbe == 0);
         var initialEvidence = _failures.Snapshot(Environment.TickCount64);
         var followUp = _policy.Holding(now) ? null : _page.FollowUp(active, now);
-        var selected = _policy.Select(routes, now, active, _unreachable, followUp);
+        var shortlist = WebShortlist.Build(routes, local, _round);
+        var selected = _policy.Select(routes, now, active, _unreachable, followUp, shortlist);
         var results = await E2eSpeedtestService.MeasureAsync(selected, now, ProbeAsync, ct, active, _round.JitterFactor);
         _unreachable = results.All(r => !r.Timing.Success && !r.Timing.SoftFailure);
         await E2eSpeedtestService.SaveAsync(results);
@@ -299,7 +300,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             }
         }
 
-        var pools = WebRoutePolicy.Pools(routes, next.Route, now, _round);
+        var updated = WebShortlist.Build(routes, local, _round);
+        _policy.ObserveRotation(results, next.Route, updated, now);
+        var pools = WebRoutePolicy.Pools(routes, next.Route, now, _round, updated);
         if (next.Timing.Success && decision.Ranked.FirstOrDefault(r => r != next) is { } alternative)
         {
             pools = pools with { Comparison = WebRouteComparison.Between(next, alternative) };

@@ -170,6 +170,7 @@ public class CoreManager
     {
         var worker = monitor.RunAsync(ct);
         var invalid = false;
+        var unknown = 0;
         try
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -185,6 +186,12 @@ public class CoreManager
                     NoticeManager.Instance.SendMessageEx(AutoE2ePlan.Text("FileInvalid"));
                 }
                 invalid = loaded == WebSettingsChange.Invalid;
+                var count = invalid ? 0 : _routing.Value.UnknownFields;
+                if (count > 0 && count != unknown)
+                {
+                    NoticeManager.Instance.SendMessageEx(string.Format(AutoE2ePlan.Text("FileUnknown"), count));
+                }
+                unknown = count;
                 await timer.WaitForNextTickAsync(ct);
                 loaded = await _routing.Value.RefreshAsync();
             }

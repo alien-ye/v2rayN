@@ -2242,6 +2242,9 @@
   <data name="E2eFileApplied" xml:space="preserve">
     <value>已应用 e2e-routing.json，下一轮生效。</value>
   </data>
+  <data name="E2eFileUnknown" xml:space="preserve">
+    <value>e2e-routing.json 有 {0} 个未识别字段，保存时会保留。请检查拼写或客户端版本。</value>
+  </data>
   <data name="E2eFileInvalid" xml:space="preserve">
     <value>无法加载 e2e-routing.json，请检查权限、字段和取值范围。继续使用当前参数。</value>
   </data>

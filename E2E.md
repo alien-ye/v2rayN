@@ -37,9 +37,13 @@ Expand **Live settings** in **E2E pools**. Edit the values and review the previo
 
 ### File editing
 
-Automatic mode creates `guiConfigs/e2e-routing.json` alongside the active `guiNConfig.json` on first use. The panel writes the same file using a temporary file and rename. While this policy is active, the client checks file metadata once per second, loads changed settings and wakes the worker. A running probe may finish before new settings take effect. An invalid edit keeps the last good in-memory settings and emits a message. At a fresh startup an invalid file leaves defaults in effect. Missing properties use their defaults, including when a previously customized property is omitted. Keys are case sensitive. Use UTF-8. Comments and trailing commas are accepted but a panel save rewrites the entire file.
+Automatic mode creates `guiConfigs/e2e-routing.json` alongside the active `guiNConfig.json` on first use. The panel writes the same file using a temporary file and rename. While this policy is active, the client checks file metadata once per second, loads changed settings and wakes the worker. A running probe may finish before new settings take effect. An invalid edit keeps the last good in-memory settings and emits a message. At a fresh startup an invalid file leaves defaults in effect. Missing properties use their defaults, including when a previously customized property is omitted. Keys are case sensitive. Use UTF-8. Comments and trailing commas are accepted. Saving reformats the document and removes comments.
 
-首次启用会自动生成 **guiConfigs/e2e-routing.json**，与实际使用的 guiNConfig.json 在同一目录。保存后约一秒检查变更，下一轮生效。文件有错会提示并保留内存中的有效参数。面板保存会重写完整文件。字段区分大小写，缺失项取默认值。
+This version accepts additive settings from future versions. It applies known fields and reports a count of unrecognized fields. The panel rereads the file before saving and retains unknown values, including nested objects and arrays. They stay out of the worker settings and round logs. A nonempty file consisting solely of unknown top-level fields leaves the current runtime settings in place. An empty object restores defaults. Duplicate keys, invalid known values and malformed JSON still fail validation. Files must fit within 64 KiB, including after a panel save. Earlier builds that enforce strict field names need a one-time upgrade. Keep a copy of the old JSON when rolling back to those builds.
+
+首次启用会自动生成 **guiConfigs/e2e-routing.json**，与实际使用的 guiNConfig.json 在同一目录。保存后约一秒检查变更，下一轮生效。文件有错会提示并保留内存中的有效参数。面板保存会重新排版并移除注释。字段区分大小写，缺失项取默认值。
+
+从本版开始，新版本增加字段时，旧版会应用认识的配置，提示未识别字段的数量，并在面板保存时保留这些字段及其嵌套值。如果顶层只有未知字段，保持当前运行参数。写入空对象 `{}` 可恢复默认值。重复键、已知参数类型错误或越界仍会被拒绝。文件读写上限均为 64 KiB。更早的严格校验版本需要先升级一次。
 
 | Key | Default | Range | Meaning |
 | --- | ---: | ---: | --- |

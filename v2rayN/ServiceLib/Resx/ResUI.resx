@@ -2250,6 +2250,9 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eFileApplied" xml:space="preserve">
     <value>e2e-routing.json applied.</value>
   </data>
+  <data name="E2eFileUnknown" xml:space="preserve">
+    <value>e2e-routing.json contains {0} unrecognized field(s). Preserved on save. Check spelling or client version.</value>
+  </data>
   <data name="E2eFileInvalid" xml:space="preserve">
     <value>Cannot load e2e-routing.json. Check permissions, field names and ranges. Keeping current settings.</value>
   </data>

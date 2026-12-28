@@ -456,7 +456,11 @@ public class WebRoutePoolTests
             await (await reader.RefreshAsync()).Should().BeEqualTo(WebSettingsChange.Applied);
             await reader.Current.Should().BeEqualTo(WebRouteSettings.FortyMs);
             await (await reader.RefreshAsync()).Should().BeEqualTo(WebSettingsChange.None);
-            string[] bad = ["{", "null", """{"GainPercen":10}""", """{"MaximumMs":7}""",
+            await File.WriteAllTextAsync(path, """{"GainPercen":10}""");
+            await (await reader.RefreshAsync()).Should().BeEqualTo(WebSettingsChange.None);
+            await reader.UnknownFields.Should().BeEqualTo(1);
+            await reader.Current.Should().BeEqualTo(WebRouteSettings.FortyMs);
+            string[] bad = ["{", "null", """{"MaximumMs":7}""",
                 """{"MinimumMs":50,"MinimumMs":45}""", """{"RequiredWins":1}"""];
             foreach (var json in bad)
             {

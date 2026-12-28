@@ -269,7 +269,8 @@ public static class E2eSpeedtestService
         }
     }
 
-    public static async Task<WebTiming> MeasureHttpAsync(HttpClient client, string url, CancellationToken ct, int requests = 2)
+    public static async Task<WebTiming> MeasureHttpAsync(HttpClient client, string url, CancellationToken ct, int requests = 2,
+        Action<int, long>? observe = null)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var target) || target.Scheme is not ("http" or "https"))
         {
@@ -281,13 +282,22 @@ public static class E2eSpeedtestService
         {
             using var request = new HttpRequestMessage(empty ? HttpMethod.Get : HttpMethod.Head, target);
             var timer = Stopwatch.StartNew();
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!response.IsSuccessStatusCode || (empty && response.StatusCode != HttpStatusCode.NoContent))
+            var code = 0;
+            try
             {
-                status = (int)response.StatusCode;
-                return 0;
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+                code = (int)response.StatusCode;
+                if (!response.IsSuccessStatusCode || (empty && response.StatusCode != HttpStatusCode.NoContent))
+                {
+                    status = code;
+                    return 0;
+                }
+                return (int)Math.Max(1, timer.ElapsedMilliseconds);
             }
-            return (int)Math.Max(1, timer.ElapsedMilliseconds);
+            finally
+            {
+                observe?.Invoke(code, timer.ElapsedMilliseconds);
+            }
         }
 
         var first = await TimeRequest();

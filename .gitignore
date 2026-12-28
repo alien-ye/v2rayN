@@ -410,3 +410,9 @@ FodyWeavers.xsd
 *.pem
 .venv/
 .codectx/
+
+# Private E2E monitoring data and local report output
+e2e-history/
+e2e-usage.jsonl
+e2e-report/
+tools/__pycache__/

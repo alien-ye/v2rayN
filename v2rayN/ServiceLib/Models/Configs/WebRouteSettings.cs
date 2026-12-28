@@ -70,9 +70,18 @@ public sealed record WebAdaptiveSettings
         && ResumeRefreshMinutes is >= 1 and <= 1440 && StartupRefreshMinutes is >= 1 and <= 1440;
 }
 
+public sealed record WebJournalSettings
+{
+    public bool Rounds { get; init; } = true;
+    public bool Domains { get; init; }
+    public int SampleSeconds { get; init; } = 3;
+    public int RetentionDays { get; init; } = 14;
+}
+
 [Serializable]
 public sealed record WebRouteSettings
 {
+    public WebJournalSettings Journal { get; init; } = new();
     public WebAdaptiveSettings AdaptivePeak { get; init; } = new();
     public WebShortlistSettings Shortlist { get; init; } = new();
     public WebCircuitSettings CircuitBreaker { get; init; } = new();
@@ -92,7 +101,8 @@ public sealed record WebRouteSettings
     public int IntervalMinutes { get; init; } = 5;
 
     [JsonIgnore]
-    public bool IsValid => AdaptivePeak is { IsValid: true } && Shortlist is { IsValid: true }
+    public bool IsValid => Journal is { SampleSeconds: >= 1 and <= 60, RetentionDays: >= 1 and <= 90 }
+        && AdaptivePeak is { IsValid: true } && Shortlist is { IsValid: true }
         && CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15
         && MinimumMs is >= 1 and <= 1000 && MaximumMs >= MinimumMs && MaximumMs <= 1000
         && StaleMinutes is >= 5 and <= 180 && ReserveJitterMs is >= 10 and <= 500

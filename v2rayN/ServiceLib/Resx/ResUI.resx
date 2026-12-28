@@ -2320,6 +2320,6 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
     <value>Business errors {0} · distinct targets {1} · cooldown {2} min</value>
   </data>
   <data name="E2eUsageFailed" xml:space="preserve">
-    <value>Cannot append e2e-usage.jsonl. Route selection continues.</value>
+    <value>Cannot write the local E2E journal. Route selection continues.</value>
   </data>
 </root>

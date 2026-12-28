@@ -99,7 +99,34 @@ A trip can override a healthy primary score and the minimum hold. The best succe
 
 ### Local usage journal
 
-`guiConfigs/e2e-usage.jsonl` appends one JSON event per line. Start opens a segment. Switch closes From and opens To, Stop closes From. At and Since include the local offset. DurationMs measures elapsed selector time for From, including idle time. It cannot measure transferred bytes or existing connections on the previous route. Reason distinguishes confirmed latency, degraded performance, monthly preference, page comparison, primary failure, cross-check, business failure and observed external changes. The worker samples the selector about every five seconds while waiting. Changes between observations can be missed. Checkpoint records cumulative elapsed time every minute when observed. Group by Session and Since, prefer the closing Switch or Stop, and use only the last checkpoint if a crash leaves a segment open. Never add checkpoints together. Node, subscription, group and exit labels are local private data. No access destinations, raw errors or credentials are logged. Archive or remove older logs when the client is closed.
+`guiConfigs/e2e-usage.jsonl` appends one JSON event per line. Start opens a segment. Switch closes From and opens To, Stop closes From. At and Since include the local offset. DurationMs measures elapsed selector time for From, including idle time. It cannot measure transferred bytes or existing connections on the previous route. Reason distinguishes confirmed latency, degraded performance, monthly preference, page comparison, primary failure, cross-check, business failure and observed external changes. The worker samples the selector about every five seconds while waiting. Changes between observations can be missed. Checkpoint records cumulative elapsed time every minute when observed. Group by Session and Since, prefer the closing Switch or Stop, and use only the last checkpoint if a crash leaves a segment open. Never add checkpoints together. Node, subscription, group and exit labels are local private data. The usage file omits access destinations, raw errors and credentials. Archive or remove older logs when the client is closed.
+
+## Round history and connection matrix
+
+Merge the following top-level object into the existing `guiConfigs/e2e-routing.json`. These are the defaults. Domain collection is opt-in. Set `Domains` to true only if you want to keep local plaintext browsing metadata, including background applications and direct connections.
+
+```json
+{
+  "Journal": {
+    "Rounds": true,
+    "Domains": false,
+    "SampleSeconds": 3,
+    "RetentionDays": 14
+  }
+}
+```
+
+- The worker writes `guiConfigs/e2e-history/rounds-YYYY-MM-DD.jsonl` once per measured batch. Session joins with the usage journal. The first round of each worker/day includes the plan catalog. Every sample includes its actual tag and source labels. Attempts retain request status and elapsed milliseconds, including failures and retries. A zero status means no HTTP response. Timing is the final attempt used by the policy. Rank and switch details, cross-checks and optional page results are separate.
+- For replay, order complete rounds by session and At. Use the settings snapshot, per-route frozen Reference, provider fingerprint and post-probe jitter. Exclude soft failures and samples without a reference. Evidence stores ratios, threshold signals, provider trip count, votes, last evidence time, refresh and state. Keep insufficient rounds for vote expiry. Interrupted or superseded rounds can contain partial results. Exclude them from decision analysis. Replaying different thresholds cannot reconstruct unobserved alternatives or the traffic after a hypothetical switch.
+- With Domains enabled, the worker samples the local controller every SampleSeconds (1–60). `traffic-YYYY-MM-DD.jsonl` groups observed connection counts and byte deltas by host and actual route. The selector chain identifies user traffic. Pinned probes skip the selector. Direct connections are separate. Missing names and IPs use an empty host. No paths, queries, raw connection IDs or process details are persisted. An observed domain may be a background request. Short connections and final bytes between polls may be missed. First observations include existing counters, so restarts may count them again.
+- RetentionDays (1–90) applies only to the two new daily file series. Cleanup runs on the first journal write of a day or after a retention change. Disabling logging does not erase previous data. Protect the folder and exported reports. Delete unwanted files while the client is closed. Usage history and exports have separate lifetimes.
+- Generate an offline HTML matrix and CSV tables with Python 3.11+ from the repository root. Use a private output directory. Run again to refresh. History is read locally. A fixed 18:00–24:00 cohort allows comparison across settings changes. Evidence shows the actual dynamic mode. The selector-time estimate excludes gaps over 130 seconds. The HTML view shows the first 500 matches after sorting and filtering. CSV includes all rows.
+
+```sh
+uv run --offline --no-project python tools/e2e_matrix.py /path/to/guiConfigs ~/share/e2e-report
+```
+
+默认开启逐轮记录。要保留域名和流量，请将 Journal.Domains 设为 true。数据只写入本机，包含直连及后台连接。域名记录和导出的报告均为明文，请勿公开。修改参数后热加载。重新运行上面的命令更新矩阵。
 
 ## What gets measured
 

@@ -9,6 +9,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 
     private readonly WebRouteFailureMonitor _failures = new();
     private readonly WebRouteUsage _usage = new(plan, Utils.GetConfigPath(WebRouteUsage.FileName), report);
+    private readonly WebProbeJournal _journal = new(Utils.GetConfigPath("e2e-history"), report);
     private volatile string? _activeTag;
     private string? _burstTag;
     internal bool UsesAny(HashSet<string> ids) =>
@@ -106,6 +107,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     public async Task RunAsync(CancellationToken ct)
     {
         _failures.Configure(_requested.CircuitBreaker);
+        using var background = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var sampling = new WebTrafficSampler(plan).RunAsync(apiPort, _usage, _journal, () => _requested.Journal, background.Token);
         using var api = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             Timeout = TimeSpan.FromSeconds(5)
@@ -190,6 +193,14 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         finally
         {
             _usage.Observe(null, ct.IsCancellationRequested ? "MonitorStopped" : "MonitorError");
+            background.Cancel();
+            try
+            {
+                await sampling;
+            }
+            catch (OperationCanceledException) when (background.IsCancellationRequested)
+            {
+            }
         }
     }
 
@@ -243,9 +254,13 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var followUp = _policy.Holding(now) ? null : _page.FollowUp(active, now);
         var shortlist = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
         var selected = _policy.Select(routes, now, active, _unreachable, followUp, shortlist);
-        var results = await E2eSpeedtestService.MeasureAsync(selected, now, ProbeAsync, ct, active, _round.JitterFactor);
+        using var trace = new WebRoundTrace(plan, _usage, _journal, _round, local, current, _policy.Adaptive, selected, shortlist);
+        var results = await E2eSpeedtestService.MeasureAsync(selected, now,
+            (route, token) => ProbeAsync(route, token, trace), ct, active, _round.JitterFactor);
+        trace.Results = results;
         if (NeedsRefresh())
         {
+            trace.Outcome = "NetworkOrResume";
             // Do not save timeouts that span sleep or a network handover.
             _building = true;
             return;
@@ -254,6 +269,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         await E2eSpeedtestService.SaveAsync(results);
         if (_round != _requested)
         {
+            trace.Outcome = "SettingsChanged";
             return;
         }
         var previous = results.Single(r => r.Route == active);
@@ -263,8 +279,13 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         {
             evidence = initialEvidence;
         }
-        Task<CrossCheckProbe> Check(E2eRoute route, CancellationToken token) =>
-            ViaRouteAsync(route, WebRouteCrossCheck.ProbeAsync, token);
+        trace.Business = evidence;
+        async Task<CrossCheckProbe> Check(E2eRoute route, CancellationToken token)
+        {
+            var check = await ViaRouteAsync(route, WebRouteCrossCheck.ProbeAsync, token);
+            trace.Check(route, check);
+            return check;
+        }
         decision = await WebRouteFailureMonitor.VerifyAsync(decision, evidence, settings.SpeedPingTestUrl, Check, ct);
         var crossCheck = evidence.Tripped ? CrossCheckResult.Skipped
             : await WebRouteCrossCheck.CheckAsync(decision, burst, settings.SpeedPingTestUrl, Check, ct);
@@ -288,6 +309,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 decision = decision with { Selected = next };
             }
         }
+        trace.CrossCheck = crossCheck;
+        trace.Decision = decision;
+        trace.Page = page;
         var cooldownMinutes = 0;
         var changed = next != previous;
         if (changed)
@@ -297,16 +321,20 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             if (_policy.PeriodChanged(DateTimeOffset.Now.Hour) && previous.Timing.Success
                 && !evidence.Tripped && crossCheck != CrossCheckResult.Failover)
             {
+                trace.Outcome = "PeriodChanged";
                 return;
             }
             // A manual change while measuring takes precedence.
             if (await ReadActiveAsync(api, ct) != current)
             {
+                trace.Outcome = "ManualChange";
+                trace.After = _activeTag;
                 report(AutoE2ePlan.Text("ManualChange"));
                 return;
             }
             if (_round != _requested)
             {
+                trace.Outcome = "SettingsChanged";
                 return;
             }
             var name = plan.Tag(next.Route.Front);
@@ -329,6 +357,10 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 
         _policy.Adaptive.Observe(results, now, cooldownMinutes > 0 ? active : null);
         var updated = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
+        trace.Updated = updated;
+        trace.After = _activeTag;
+        trace.CooldownMinutes = cooldownMinutes;
+        trace.Outcome = "Complete";
         _policy.ObserveRotation(results, next.Route, updated, now);
         var pools = WebRoutePolicy.Pools(routes, next.Route, now, _round, updated);
         if (updated != null)
@@ -361,7 +393,22 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             + (details.Length == 0 ? "" : Environment.NewLine + "    " + AutoE2ePlan.Text("FailedRoutes") + " · " + details));
     }
 
-    private async Task<WebTiming> ProbeAsync(E2eRoute route, CancellationToken ct)
+    private async Task<WebTiming> ProbeAsync(E2eRoute route, CancellationToken ct, WebRoundTrace trace)
+    {
+        var requests = new List<object>();
+        WebTiming timing = default;
+        try
+        {
+            timing = await ProbeCoreAsync(route, ct, (status, ms) => requests.Add(new { Status = status, Ms = ms }));
+            return timing;
+        }
+        finally
+        {
+            trace.Attempt(route, timing, requests);
+        }
+    }
+
+    private async Task<WebTiming> ProbeCoreAsync(E2eRoute route, CancellationToken ct, Action<int, long> observe)
     {
         var tag = plan.Tag(route.Front);
         var signal = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -370,7 +417,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         {
             var result = await ViaRouteAsync(route, (client, token) =>
                 E2eSpeedtestService.MeasureHttpAsync(client, settings.SpeedPingTestUrl, token,
-                    _round.Shortlist.Enabled ? _round.Shortlist.RequestsPerProbe : 2), ct, new WebTiming(0, 0, TimedOut: true));
+                    _round.Shortlist.Enabled ? _round.Shortlist.RequestsPerProbe : 2, observe), ct, new WebTiming(0, 0, TimedOut: true));
             if (result == default)
             {
                 // Process output may arrive just after the socket closes.

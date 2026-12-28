@@ -2312,6 +2312,6 @@
     <value>业务错误 {0} 次 · 不同目标 {1} 个 · 本轮熔断冷却 {2} 分钟</value>
   </data>
   <data name="E2eUsageFailed" xml:space="preserve">
-    <value>无法写入 e2e-usage.jsonl，自动选路继续运行。</value>
+    <value>无法写入本地 E2E 日志，自动选路继续运行。</value>
   </data>
 </root>

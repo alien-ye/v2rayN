@@ -13,7 +13,9 @@ public sealed class WebRouteUsage(AutoE2ePlan plan, string path, Action<string> 
     private long _lastWrite;
     private bool _warned;
 
-    private object? Describe(string? tag)
+    public string Session => _session;
+
+    internal object? Describe(string? tag)
     {
         if (tag == null || !_fronts.TryGetValue(tag, out var front))
         {

@@ -163,6 +163,35 @@ public sealed class WebAdaptivePeak
         }
     }
 
+    internal object? Reference(E2eRoute route) =>
+        _references.TryGetValue(route.Front.IndexId, out var value)
+            ? new { value.Cost, value.Jitter } : null;
+
+    private bool _slow, _noisy, _failing;
+    private int _trippedProviders;
+
+    internal object Evidence() => new
+    {
+        Enabled,
+        ClockPeak = _clock,
+        MeasuredPeak,
+        State = State.ToString(),
+        Refresh = LastRefresh.ToString(),
+        Pending = Pending.ToString(),
+        Comparable,
+        Failed,
+        Inconclusive,
+        LatencyRatio,
+        JitterRatio,
+        Slow = _slow,
+        Noisy = _noisy,
+        Failing = _failing,
+        TrippedProviders = _trippedProviders,
+        BadVotes = _bad,
+        GoodVotes = _good,
+        LastEvidence = _lastEvidence
+    };
+
     public void Observe(List<E2eResult> results, long now, E2eRoute? businessTrip = null)
     {
         if (!Enabled)
@@ -193,18 +222,20 @@ public sealed class WebAdaptivePeak
         {
             _bad = _good = 0;
         }
+        _slow = _noisy = _failing = false;
+        _trippedProviders = _trips.Values.Count(t => now - t is >= 0 and <= 600);
         if (Inconclusive)
         {
             return;
         }
         var latency = 1 + _options.LatencyIncreasePercent / 100d;
-        var slow = LatencyRatio >= latency && Multiple(valid.Where(s => s.Result.Timing.Cost >= latency * s.Base.Cost)
+        _slow = LatencyRatio >= latency && Multiple(valid.Where(s => s.Result.Timing.Cost >= latency * s.Base.Cost)
             .Select(s => s.Provider));
-        var noisy = JitterRatio >= _options.JitterMultiplier && Multiple(valid.Where(s =>
+        _noisy = JitterRatio >= _options.JitterMultiplier && Multiple(valid.Where(s =>
             s.Result.Route.History.JitterMs >= _options.JitterMultiplier * Math.Max(20, s.Base.Jitter)).Select(s => s.Provider));
-        var failing = Failed * 100 >= Comparable * _options.FailureRatePercent
+        _failing = Failed * 100 >= Comparable * _options.FailureRatePercent
             && Multiple(samples.Where(s => !s.Result.Timing.Success).Select(s => s.Provider));
-        var bad = slow || noisy || failing || _trips.Values.Count(t => now - t is >= 0 and <= 600) >= 2;
+        var bad = _slow || _noisy || _failing || _trippedProviders >= 2;
         _lastEvidence = now;
         _bad = bad ? _bad + 1 : 0;
         _good = !bad && Multiple(valid.Select(s => s.Provider)) && LatencyRatio < latency

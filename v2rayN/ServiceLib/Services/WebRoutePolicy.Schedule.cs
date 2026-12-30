@@ -116,6 +116,10 @@ public sealed partial class WebRoutePolicy
         }
         if (Health is { } h)
         {
+            if (h.Alert)
+            {
+                text += AutoE2ePlan.Text("HealthAlert");
+            }
             text += string.Format(AutoE2ePlan.Text("HealthSummary"), AutoE2ePlan.Text("Health" + h.Active),
                 AutoE2ePlan.Text("Health" + h.Availability), h.Failed, h.Total, h.Unreferenced, h.FailedProviders);
         }

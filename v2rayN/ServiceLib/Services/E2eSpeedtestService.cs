@@ -73,7 +73,8 @@ public static class E2eSpeedtestService
     public const int ProbeLimit = 9;
 
     public static async Task<List<E2eResult>> MeasureAsync(List<E2eRoute> selected, long now,
-        Func<E2eRoute, CancellationToken, Task<WebTiming>> probe, CancellationToken ct, E2eRoute? active = null, double jitterWeight = 1)
+        Func<E2eRoute, CancellationToken, Task<WebTiming>> probe, CancellationToken ct, E2eRoute? active = null, double jitterWeight = 1,
+        IReadOnlySet<E2eRoute>? healthOnly = null)
     {
         var results = new E2eResult[selected.Count];
         var options = new ParallelOptions { MaxDegreeOfParallelism = active == null ? 1 : 2, CancellationToken = ct };
@@ -90,10 +91,13 @@ public static class E2eSpeedtestService
         });
 
         ct.ThrowIfCancellationRequested();
-        var valid = results.Where(r => r.Timing.Success).OrderBy(r => r.Timing.Cost).ToList();
+        // Diagnostic probes of newly cooling fronts have no effect on the
+        // reference, strikes, reliability, recovery or persisted history.
+        var live = results.Where(r => healthOnly?.Contains(r.Route) != true).ToList();
+        var valid = live.Where(r => r.Timing.Success).OrderBy(r => r.Timing.Cost).ToList();
         // A shared outage should not demote the whole pool. Still rotate untested routes.
         var reference = valid.Count == 0 ? 0 : valid[Math.Min(1, valid.Count - 1)].Timing.Cost;
-        foreach (var result in results)
+        foreach (var result in live)
         {
             if (valid.Count == 0 || result.Timing.SoftFailure)
             {

@@ -142,7 +142,10 @@ public sealed partial class WebRoutePolicy
         {
             return;
         }
-        ResetHealth();
+        if (settings.Health != _settings.Health)
+        {
+            ResetHealth();
+        }
         _settings = WebRouteSettings.Validated(settings);
         Adaptive.Configure(_settings);
         _trial = null;
@@ -310,15 +313,20 @@ public sealed partial class WebRoutePolicy
             PrepareSchedule(routes, active, shortlist, now);
             CaptureHealthCandidates(routes);
             selected.Add(active);
+            Add(ConfirmationBatch(routes, active, now), E2eSpeedtestService.ProbeLimit - 1);
             Verification = [];
             if (_verify && !AwaitingConfirmation)
             {
                 _verify = false;
-                Verification = RankedAlternatives(routes, active, now, _settings)
-                    .Where(r => Provider(r).Length > 0 && r.Statistics.Reliability >= _settings.Shortlist.ReliabilityPercent / 100d
+                // After a long disruption allow a stale backup to be measured
+                // again. Its history alone can never authorize a switch.
+                Verification = routes.Where(r => r != active && Eligible(r) && Provider(r).Length > 0
+                        && r.Statistics.JitterMs <= _settings.ReserveJitterMs
+                        && r.Statistics.Reliability >= _settings.Shortlist.ReliabilityPercent / 100d
                         && r.Statistics.Samples >= _settings.Shortlist.MinSuccesses)
+                    .OrderByDescending(r => Fresh(r, now, _settings)).ThenBy(r => r.RankCost(_settings))
                     .DistinctBy(Provider).Take(2).ToList();
-                _verificationOutstanding = Verification.Count > 0;
+                _verificationOutstanding = true;
                 Add(Verification, 2);
             }
             // Cover missing profiles once, including additions after a subscription refresh.

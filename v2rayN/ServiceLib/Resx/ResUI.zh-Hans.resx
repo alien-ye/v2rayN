@@ -1978,6 +1978,9 @@
   <data name="E2eLoadUnknown" xml:space="preserve">
     <value>全局未判定</value>
   </data>
+  <data name="E2eHealthAlert" xml:space="preserve">
+    <value> · 跨订阅故障告警</value>
+  </data>
   <data name="E2eHealthSummary" xml:space="preserve">
     <value> · 探测时在用线路{0} · 抽测可用性{1} · 硬失败 {2}/{3}，无基线失败 {4}，涉及 {5} 个订阅</value>
   </data>

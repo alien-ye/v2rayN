@@ -156,8 +156,9 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                     continue;
                 }
                 outageRetry = !outageRetry && _unreachable;
-                var seconds = outageRetry ? 30 : _policy.AwaitingConfirmation
-                    ? _round.ConfirmSeconds : _policy.WaitSeconds(Environment.TickCount64 - started);
+                var wait = _policy.WaitSeconds(Environment.TickCount64 - started);
+                var seconds = _policy.AwaitingConfirmation ? _round.ConfirmSeconds
+                    : outageRetry && !_policy.HealthCheckDue ? 30 : wait;
                 // Observe manual selector changes independently of the probe interval.
                 var until = Environment.TickCount64 + seconds * 1000L;
                 while (true)
@@ -276,10 +277,14 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var shortlist = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
         var selected = _policy.Select(routes, now, active, _unreachable, followUp, shortlist);
         using var trace = new WebRoundTrace(plan, _usage, _journal, snapshot, local, current, _policy.Adaptive, selected, shortlist);
+        trace.HealthOnly = _policy.HealthOnly;
+        trace.KnownBeforeProbe = selected.Where(_policy.KnownBeforeProbe).ToHashSet();
+        trace.CanVote = selected.Where(_policy.CanVote).ToHashSet();
         trace.Verification = _policy.Verification.Select(r => plan.Tag(r.Front)).ToList();
-        var results = await E2eSpeedtestService.MeasureAsync(selected, now,
-            (route, token) => ProbeAsync(route, token, trace), ct, active, _round.JitterFactor);
-        trace.Results = results;
+        var measured = await E2eSpeedtestService.MeasureAsync(selected, now,
+            (route, token) => ProbeAsync(route, token, trace), ct, active, _round.JitterFactor, _policy.HealthOnly);
+        trace.Results = measured;
+        var results = measured.Where(r => !_policy.HealthOnly.Contains(r.Route)).ToList();
         if (NeedsRefresh())
         {
             trace.Outcome = "NetworkOrResume";
@@ -378,7 +383,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
 
         _policy.Adaptive.Observe(results, now, cooldownMinutes > 0 ? active : null);
-        trace.Health = _policy.ObserveHealth(results, previous, now);
+        trace.Health = _policy.ObserveHealth(measured, previous, now);
         try
         {
             trace.Shadow = _shadow.Observe(local, snapshot, _policy.Adaptive, results, decision,

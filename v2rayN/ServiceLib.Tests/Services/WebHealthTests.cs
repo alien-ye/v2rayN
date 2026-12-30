@@ -182,6 +182,113 @@ public class WebHealthTests
     }
 
     [Test]
+    public async Task Timeouts_ConfirmOriginalBatchWithoutChangingCooldownOrScores()
+    {
+        var routes = Routes().Take(6).ToList();
+        var p = new WebRoutePolicy();
+        var now = Day.ToUnixTimeSeconds();
+        var active = routes[0];
+        Task<WebTiming> Probe(E2eRoute route, CancellationToken _) =>
+            Task.FromResult(route == active ? new WebTiming(200, 200) : new WebTiming(0, 0, TimedOut: true));
+        var first = await E2eSpeedtestService.MeasureAsync(p.Select(routes, now, active), now, Probe, default, active);
+        await p.ObserveHealth(first, first.Single(r => r.Route == active), now).Votes.Should().BeEqualTo(1);
+        p.EndRound();
+        var saved = JsonSerializer.Serialize(routes.Skip(1).Select(r => r.History));
+        await routes.Skip(1).All(r => r.RetryAt > now).Should().BeTrue();
+        // Recreate the routes, just as the worker does after saving the batch.
+        routes = routes.Select(r => r with { History = JsonSerializer.Deserialize<E2eRouteHistory>(JsonSerializer.Serialize(r.History))! }).ToList();
+        active = routes[0];
+        var second = p.Select(routes, now + 10, active);
+        await second.Count.Should().BeEqualTo(6);
+        await p.HealthOnly.Count.Should().BeEqualTo(5);
+        var measured = await E2eSpeedtestService.MeasureAsync(second, now + 10, Probe, default, active, healthOnly: p.HealthOnly);
+        var h = p.ObserveHealth(measured, measured.Single(r => r.Route == active), now + 10);
+        await h.Alert.Should().BeTrue();
+        await h.Rechecked.Should().BeEqualTo(6);
+        await h.Failed.Should().BeEqualTo(5);
+        await JsonSerializer.Serialize(routes.Skip(1).Select(r => r.History)).Should().BeEqualTo(saved);
+        p.EndRound();
+        p.Select(routes, now + 20, active);
+        await p.HealthOnly.Count.Should().BeEqualTo(0);
+    }
+
+    [Test]
+    public async Task DiagnosticSuccess_DoesNotEnterLiveReferenceOrResetHistory()
+    {
+        var routes = Routes().Take(4).ToList();
+        var now = Day.ToUnixTimeSeconds();
+        var extra = routes.Skip(1).ToHashSet();
+        foreach (var route in extra)
+        {
+            route.History.Record(now, 0, false, true);
+        }
+        var before = JsonSerializer.Serialize(extra.Select(r => r.History));
+        var all = await E2eSpeedtestService.MeasureAsync(routes, now + 10, (r, _) =>
+            Task.FromResult(extra.Contains(r) ? new WebTiming(10, 10) : new WebTiming(300, 300)),
+            default, routes[0], healthOnly: extra);
+        await routes[0].History.Strikes.Should().BeEqualTo(0);
+        await JsonSerializer.Serialize(extra.Select(r => r.History)).Should().BeEqualTo(before);
+        await all.Count.Should().BeEqualTo(4);
+    }
+
+    [Test]
+    public async Task SingleProviderAndSmallRounds_CannotRearmAnOutage()
+    {
+        var routes = Routes();
+        var now = Day.ToUnixTimeSeconds();
+        var p = new WebRoutePolicy();
+        WebHealthEvidence Round(int seconds, List<E2eRoute> candidates, int ms)
+        {
+            var picked = p.Select(candidates, now + seconds, candidates[0]);
+            var batch = Batch(picked, ms, ms);
+            var h = p.ObserveHealth(batch, batch[0], now + seconds);
+            p.EndRound();
+            return h;
+        }
+        var one = routes.Where(r => r.Front.Subid == "p0").ToList();
+        await Round(0, routes, 0).Alert.Should().BeFalse();
+        await Round(10, routes, 0).Alert.Should().BeTrue();
+        await Round(30, one, 0).EpisodeActive.Should().BeTrue();
+        await Round(60, one, 200).EpisodeActive.Should().BeTrue();
+        await Round(90, routes.Take(2).ToList(), 200).EpisodeActive.Should().BeTrue();
+        p.Configure(new() { MinimumMs = 20 });
+        await Round(400, routes, 0).Alert.Should().BeFalse();
+        await Round(410, routes, 0).Alert.Should().BeFalse();
+        await Round(420, routes, 200).EpisodeActive.Should().BeFalse();
+        await Round(430, routes, 0).Alert.Should().BeFalse();
+        await Round(440, routes, 0).Alert.Should().BeTrue();
+    }
+
+    [Test]
+    public async Task Confirmation_RespectsBusinessCooldownExpiryAndAbort()
+    {
+        var now = Day.ToUnixTimeSeconds();
+        var routes = Routes().Take(6).Select(r => r with
+        {
+            Overall = new E2eRouteHistory { RouteKey = "all-" + r.Front.IndexId }
+        }).ToList();
+        var p = new WebRoutePolicy();
+        p.Select(routes, now, routes[0]);
+        var batch = Batch(routes, 200, 0);
+        p.ObserveHealth(batch, batch[0], now);
+        foreach (var r in routes.Skip(1))
+        {
+            r.History.Record(now, 0, false, true);
+        }
+        routes[1].Overall!.BusinessRetryAt = now + 600;
+        var picked = p.Select(routes, now + 10, routes[0]);
+        await picked.Contains(routes[1]).Should().BeFalse();
+        await p.HealthOnly.Count.Should().BeEqualTo(4);
+        p.EndRound();
+        p.Select(routes, now + 20, routes[0]);
+        await p.HealthOnly.Count.Should().BeEqualTo(4);
+        p.EndRound();
+        p.Select(routes, now + 121, routes[0]);
+        await p.HealthOnly.Count.Should().BeEqualTo(0);
+        await p.HealthCheckDue.Should().BeFalse();
+    }
+
+    [Test]
     public async Task SuspectBatch_ShortensCadence_AndSustainedOutageAlertsOnce()
     {
         var p = new WebRoutePolicy();

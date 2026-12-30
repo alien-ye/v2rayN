@@ -1986,6 +1986,9 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eLoadUnknown" xml:space="preserve">
     <value>Global uncertain</value>
   </data>
+  <data name="E2eHealthAlert" xml:space="preserve">
+    <value> · Cross-provider failure alert</value>
+  </data>
   <data name="E2eHealthSummary" xml:space="preserve">
     <value> · Active at probe {0} · Batch {1} · hard failures {2}/{3}, {4} without baseline, {5} providers</value>
   </data>

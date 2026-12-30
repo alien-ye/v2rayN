@@ -8,6 +8,9 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
     private readonly ConcurrentDictionary<string, List<object>> _attempts = new();
     private readonly List<object> _checks = [];
     public WebHealthEvidence? Health { get; set; }
+    public IReadOnlySet<E2eRoute> HealthOnly { get; set; } = new HashSet<E2eRoute>();
+    public IReadOnlySet<E2eRoute> KnownBeforeProbe { get; set; } = new HashSet<E2eRoute>();
+    public IReadOnlySet<E2eRoute> CanVote { get; set; } = new HashSet<E2eRoute>();
     public object? Shadow { get; set; }
     public List<string> Verification { get; set; } = [];
     public string Outcome { get; set; } = "Interrupted";
@@ -38,9 +41,11 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
             Route = usage.Describe(tag),
             Provider = WebShadowHistory.Provider(route),
             Reference = detector.Reference(route),
+            KnownBeforeProbe = KnownBeforeProbe.Contains(route),
+            CanVote = CanVote.Contains(route),
             Attempts = _attempts.GetValueOrDefault(tag),
             Timing = result?.Timing,
-            Score = result != null && double.IsFinite(result.Cost) ? result.Cost : (double?)null,
+            Score = !HealthOnly.Contains(route) && result != null && double.IsFinite(result.Cost) ? result.Cost : (double?)null,
             h.TypicalMs,
             h.JitterMs,
             h.Samples,
@@ -73,7 +78,8 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
             InitialState = _state,
             Shortlist = shortlist?.Members.Select(Tag),
             Updated = Updated?.Members.Select(Tag),
-            Samples = selected.Select(Sample),
+            Samples = selected.Where(r => !HealthOnly.Contains(r)).Select(Sample),
+            HealthChecks = selected.Where(HealthOnly.Contains).Select(Sample),
             Evidence = Outcome == "Complete" && detector.Enabled ? detector.Evidence() : null,
             Health,
             Verification,

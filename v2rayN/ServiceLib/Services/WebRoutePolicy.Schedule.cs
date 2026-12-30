@@ -13,6 +13,10 @@ public sealed partial class WebRoutePolicy
     public void BeginRound(List<E2eRoute> routes, DateTimeOffset local)
     {
         _requestedRefresh = Adaptive.Begin(routes, local);
+        if (_requestedRefresh is WebRefreshReason.Network or WebRefreshReason.Resume)
+        {
+            ResetHealth();
+        }
     }
 
     private int CoverageMinutes => Adaptive.Enabled && Adaptive.Peak && _settings.Shortlist.CoverageMinutes > 0
@@ -53,8 +57,11 @@ public sealed partial class WebRoutePolicy
             // Wins and trials from the departing period cannot count toward
             // the new comparison. Keep the live selector and its hold timer.
             _challenger = _trial = null;
-            _baseline.Clear();
-            _degradedRounds = 0;
+            if (!_settings.Health.PreserveDegradation || _reason is not (WebRefreshReason.Congestion or WebRefreshReason.Recovery))
+            {
+                _baseline.Clear();
+                _degradedRounds = 0;
+            }
             _wins = 0;
             if (options.RefreshSeconds > 0)
             {
@@ -84,14 +91,14 @@ public sealed partial class WebRoutePolicy
         }
     }
 
-    private int Cadence => Adaptive.Pending != WebRefreshReason.None ? 5
+    private int Cadence => _verify ? _settings.ConfirmSeconds : Adaptive.Pending != WebRefreshReason.None ? 5
         : _refresh.Count > 0 ? _settings.Shortlist.RefreshSeconds
         : Adaptive.Transitioning ? Math.Min(_cadence, 30) : _cadence;
 
     // Start-to-start budget, with breathing room after slow batches. Never
     // overlap probes or try to replay missed intervals after a long pause.
     public int WaitSeconds(long elapsedMs) =>
-        _settings.Shortlist.Enabled && _settings.Shortlist.CoverageMinutes > 0 || _refresh.Count > 0
+        _verify || _settings.Shortlist.Enabled && _settings.Shortlist.CoverageMinutes > 0 || _refresh.Count > 0
             ? Math.Max(5, Cadence - (int)(elapsedMs / 1000))
             : _settings.IntervalMinutes * 60;
 
@@ -103,9 +110,14 @@ public sealed partial class WebRoutePolicy
         {
             var ratio = Adaptive.LatencyRatio?.ToString("P0") ?? "—";
             var jitter = Adaptive.JitterRatio?.ToString("F1") ?? "—";
-            text = string.Format(AutoE2ePlan.Text("AdaptiveSummary"), AutoE2ePlan.Text("Load" + Adaptive.State),
+            text = string.Format(AutoE2ePlan.Text("AdaptiveSummary"), AutoE2ePlan.Text(Adaptive.Inconclusive ? "LoadUnknown" : "Load" + Adaptive.State),
                 Adaptive.Comparable, Adaptive.Failed, ratio, jitter)
                 + (Adaptive.Inconclusive ? AutoE2ePlan.Text("NoQuorum") : "");
+        }
+        if (Health is { } h)
+        {
+            text += string.Format(AutoE2ePlan.Text("HealthSummary"), AutoE2ePlan.Text("Health" + h.Active),
+                AutoE2ePlan.Text("Health" + h.Availability), h.Failed, h.Total, h.Unreferenced, h.FailedProviders);
         }
         if (minutes > 0)
         {

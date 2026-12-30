@@ -1975,6 +1975,36 @@
   <data name="E2ePeriodRefresh" xml:space="preserve">
     <value> · 时段复测 {0}/{1}</value>
   </data>
+  <data name="E2eLoadUnknown" xml:space="preserve">
+    <value>全局未判定</value>
+  </data>
+  <data name="E2eHealthSummary" xml:space="preserve">
+    <value> · 探测时在用线路{0} · 抽测可用性{1} · 硬失败 {2}/{3}，无基线失败 {4}，涉及 {5} 个订阅</value>
+  </data>
+  <data name="E2eHealthHealthy" xml:space="preserve">
+    <value>正常</value>
+  </data>
+  <data name="E2eHealthElevated" xml:space="preserve">
+    <value>偏慢</value>
+  </data>
+  <data name="E2eHealthDegraded" xml:space="preserve">
+    <value>劣化</value>
+  </data>
+  <data name="E2eHealthUnreachable" xml:space="preserve">
+    <value>不可达</value>
+  </data>
+  <data name="E2eHealthTargetBusy" xml:space="preserve">
+    <value>目标繁忙</value>
+  </data>
+  <data name="E2eHealthInsufficient" xml:space="preserve">
+    <value>证据不足</value>
+  </data>
+  <data name="E2eHealthSuspect" xml:space="preserve">
+    <value>可疑</value>
+  </data>
+  <data name="E2eHealthAvailable" xml:space="preserve">
+    <value>正常</value>
+  </data>
   <data name="E2eAdaptiveSummary" xml:space="preserve">
     <value> · {0} · 可比 {1} 条，失败 {2} 条，延迟为基线的 {3}，抖动 ×{4}</value>
   </data>

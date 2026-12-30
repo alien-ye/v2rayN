@@ -1,5 +1,7 @@
 namespace ServiceLib.Services;
 
+public record WebReference(double Cost, double Jitter);
+
 public enum WebLoadState { Normal, Rising, Peak, Recovering }
 public enum WebRefreshReason { None, Startup, Resume, Network, Boundary, Congestion, Recovery }
 
@@ -163,9 +165,9 @@ public sealed class WebAdaptivePeak
         }
     }
 
-    internal object? Reference(E2eRoute route) =>
+    public WebReference? Reference(E2eRoute route) =>
         _references.TryGetValue(route.Front.IndexId, out var value)
-            ? new { value.Cost, value.Jitter } : null;
+            ? new(value.Cost, value.Jitter) : null;
 
     private bool _slow, _noisy, _failing;
     private int _trippedProviders;
@@ -191,6 +193,19 @@ public sealed class WebAdaptivePeak
         GoodVotes = _good,
         LastEvidence = _lastEvidence
     };
+
+    internal void ObserveShadow(List<E2eResult> results, List<WebReference?> references, long now, E2eRoute? trip)
+    {
+        _references.Clear();
+        for (var i = 0; i < results.Count; i++)
+        {
+            if (references[i] is { } r)
+            {
+                _references[results[i].Route.Front.IndexId] = (r.Cost, r.Jitter);
+            }
+        }
+        Observe(results, now, trip);
+    }
 
     public void Observe(List<E2eResult> results, long now, E2eRoute? businessTrip = null)
     {

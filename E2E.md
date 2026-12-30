@@ -217,6 +217,51 @@ Merge this top-level object into `guiConfigs/e2e-routing.json` alongside `Shortl
 
 在原 JSON 顶层合并 AdaptivePeak，保留其他设置。默认离上次探测满 60 分钟或启动时跨过时段边界就补测。运行中暂停满 30 分钟、网络变化经两次采样确认、拥堵或恢复得到确认时也会分批复测。日志显示可比样本、失败数、延迟与抖动相对基线的比值和补测原因。补测不会强制切换线路。
 
+## Route health and passive comparisons / 线路健康与后台对照
+
+Merge these optional top-level sections into `guiConfigs/e2e-routing.json`. All fields below show defaults. The pool editor preserves both sections. A shadow-only edit takes effect on the next ordinary batch and resets the comparison series without waking the probe worker or clearing live wins.
+
+```json
+{
+  "Health": {
+    "PreserveDegradation": true,
+    "ElevatedMs": 400,
+    "MinimumSamples": 4,
+    "FailurePercent": 50,
+    "MinimumProviders": 2,
+    "ConfirmRounds": 2,
+    "MaxGapSeconds": 120,
+    "VerifyOnAlert": true
+  },
+  "Shadow": {
+    "BaselineEnabled": true,
+    "TailEnabled": true,
+    "EmaEnabled": true,
+    "EmaHalfLifeSeconds": 180,
+    "HistoryDays": 7,
+    "BucketMinutes": 30,
+    "MinimumSamples": 8,
+    "MinimumBuckets": 3,
+    "JitterPercent": 25,
+    "ExcessPercent": 35,
+    "BlendPercent": 50,
+    "TailFloorMs": 400,
+    "TailMultiplier": 1.5,
+    "TailWindow": 5,
+    "TailHits": 2,
+    "TailGapSeconds": 600
+  }
+}
+```
+
+- `Health` affects live checks. A measured congestion or recovery refresh keeps the active route's recent reference and degradation count by default. A new challenger must still earn confirmation. Network changes, resume, clock boundaries and route changes discard stale degradation evidence.
+- `Health.Global` can be inconclusive even while `Evidence.State` retains the previous mode. `Health.Active` describes the route at the start of the batch. `Health.Availability` counts the whole batch, including fronts without a reference. Target 429/503 is excluded. Proxy handshake errors and timeouts count as hard failures. Two adjacent qualifying batches within 120 seconds raise one alert per episode. By default, prioritize the active front and up to two fresh reliable alternatives from distinct subscriptions in the next available batch. Reuse normal slots within the nine-route limit. Confirmation pairs take precedence. The alert alone cannot change the global vote, switch routes or impose cooldowns.
+- `Shadow` uses only completed measurements. Leave `Journal.Rounds` enabled. The background reader scans prior local dates in the retention window when needed, skipping peak hours and incomplete lines. Matching uses the exit name, provider digest and full front name. Renames may lose history and reused names can inherit it. The live detector keeps its own references. Shadow estimates use medians of bucket medians. Record median absolute deviations, bucket counts, most recent timestamps and separate first/warm ratios. Source windows appear on first use per snapshot. While history loads, the comparison falls back to original references and reports `Loading`.
+- The guarded comparison replaces a noisy or high reference only when sufficient history exists. The mixed version interpolates between original and guarded. The tail signal requires the latest active observation to exceed both the floor and a multiple of the guarded baseline, with enough recent hits and a qualified score alternative. The time-weighted EMA decays by elapsed seconds. Score and EMA choices each require both their own advantage and the instantaneous gain to meet the regular margin. These signals omit live hold, confirmation, monthly preference and outage handling. They cannot request probes or change live selection.
+- The matrix shows these signals alongside actual selection. Next-batch comparisons require the immediately following complete batch within ten minutes in the same session. Missing probes are left blank. Observed failures are marked explicitly. This is a selected sample, not a counterfactual latency estimate for the entire policy.
+
+在原 JSON 顶层合并以上两段。Health 控制在用线路劣化证据和批量失败复核。Shadow 只在已有探测上计算历史修正、长尾和 EMA，单改这里的参数不会额外测速。保留 Journal.Rounds 为 true，重跑矩阵脚本后可查看“后台对照”“逐轮测速”和“拥堵证据”。同一轮的真实结果以 After 为准，后台建议不会直接切线。
+
 ## Reading a decision
 
 **Tested 9/108** means nine probes out of 108 candidate routes. **Explored** counts distinct routes with a retained probe attempt, including failures. The current-round rank uses only successful live observations. It includes first and repeat times and adjusted cost for the top two. The reason line reports whether the minimum hold, bounded threshold, a confirmation, a failure or a 16 KiB comparison determined the choice. Gains are relative to the route before a switch. Both adjusted and live gains must clear the margin in a normal latency-based switch.

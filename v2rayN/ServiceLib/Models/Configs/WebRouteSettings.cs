@@ -78,9 +78,59 @@ public sealed record WebJournalSettings
     public int RetentionDays { get; init; } = 14;
 }
 
+public sealed record WebHealthSettings
+{
+    public bool PreserveDegradation { get; init; } = true;
+    public int ElevatedMs { get; init; } = 400;
+    public int MinimumSamples { get; init; } = 4;
+    public int FailurePercent { get; init; } = 50;
+    public int MinimumProviders { get; init; } = 2;
+    public int ConfirmRounds { get; init; } = 2;
+    public int MaxGapSeconds { get; init; } = 120;
+    public bool VerifyOnAlert { get; init; } = true;
+
+    [JsonIgnore]
+    public bool IsValid => ElevatedMs is >= 50 and <= 10000 && MinimumSamples is >= 3 and <= 9
+        && FailurePercent is >= 10 and <= 100 && MinimumProviders is >= 2 and <= 9
+        && ConfirmRounds is >= 1 and <= 10 && MaxGapSeconds is >= 5 and <= 3600;
+}
+
+public sealed record WebShadowSettings
+{
+    public bool BaselineEnabled { get; init; } = true;
+    public bool TailEnabled { get; init; } = true;
+    public bool EmaEnabled { get; init; } = true;
+    public int EmaHalfLifeSeconds { get; init; } = 180;
+    public int HistoryDays { get; init; } = 7;
+    public int BucketMinutes { get; init; } = 30;
+    public int MinimumSamples { get; init; } = 8;
+    public int MinimumBuckets { get; init; } = 3;
+    public int JitterPercent { get; init; } = 25;
+    public int ExcessPercent { get; init; } = 35;
+    public int BlendPercent { get; init; } = 50;
+    public int TailFloorMs { get; init; } = 400;
+    public double TailMultiplier { get; init; } = 1.5;
+    public int TailWindow { get; init; } = 5;
+    public int TailHits { get; init; } = 2;
+    public int TailGapSeconds { get; init; } = 600;
+
+    [JsonIgnore]
+    public bool IsValid => EmaHalfLifeSeconds is >= 1 and <= 3600 && HistoryDays is >= 1 and <= 30
+        && BucketMinutes is >= 1 and <= 180 && MinimumSamples is >= 1 and <= 1000 && MinimumBuckets is >= 1 and <= 500
+        && JitterPercent is >= 1 and <= 200 && ExcessPercent is >= 1 and <= 300 && BlendPercent is >= 0 and <= 100
+        && TailFloorMs is >= 50 and <= 10000 && TailMultiplier is >= 1 and <= 10
+        && TailWindow is >= 1 and <= 50 && TailHits >= 1 && TailHits <= TailWindow && TailGapSeconds is >= 5 and <= 3600;
+}
+
 [Serializable]
 public sealed record WebRouteSettings
 {
+    public WebHealthSettings Health { get; init; } = new();
+    public WebShadowSettings Shadow { get; init; } = new();
+
+    // Passive comparisons never wake the probe worker or invalidate a pending decision.
+    public WebRouteSettings Live() => this with { Shadow = new() };
+
     public WebJournalSettings Journal { get; init; } = new();
     public WebAdaptiveSettings AdaptivePeak { get; init; } = new();
     public WebShortlistSettings Shortlist { get; init; } = new();
@@ -101,7 +151,8 @@ public sealed record WebRouteSettings
     public int IntervalMinutes { get; init; } = 5;
 
     [JsonIgnore]
-    public bool IsValid => Journal is { SampleSeconds: >= 1 and <= 60, RetentionDays: >= 1 and <= 90 }
+    public bool IsValid => Health is { IsValid: true } && Shadow is { IsValid: true }
+        && Journal is { SampleSeconds: >= 1 and <= 60, RetentionDays: >= 1 and <= 90 }
         && AdaptivePeak is { IsValid: true } && Shortlist is { IsValid: true }
         && CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15
         && MinimumMs is >= 1 and <= 1000 && MaximumMs >= MinimumMs && MaximumMs <= 1000

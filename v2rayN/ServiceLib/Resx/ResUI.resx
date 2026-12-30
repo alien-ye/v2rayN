@@ -1983,6 +1983,36 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2ePeriodRefresh" xml:space="preserve">
     <value> · Period refresh {0}/{1}</value>
   </data>
+  <data name="E2eLoadUnknown" xml:space="preserve">
+    <value>Global uncertain</value>
+  </data>
+  <data name="E2eHealthSummary" xml:space="preserve">
+    <value> · Active at probe {0} · Batch {1} · hard failures {2}/{3}, {4} without baseline, {5} providers</value>
+  </data>
+  <data name="E2eHealthHealthy" xml:space="preserve">
+    <value>healthy</value>
+  </data>
+  <data name="E2eHealthElevated" xml:space="preserve">
+    <value>elevated</value>
+  </data>
+  <data name="E2eHealthDegraded" xml:space="preserve">
+    <value>degraded</value>
+  </data>
+  <data name="E2eHealthUnreachable" xml:space="preserve">
+    <value>unreachable</value>
+  </data>
+  <data name="E2eHealthTargetBusy" xml:space="preserve">
+    <value>target busy</value>
+  </data>
+  <data name="E2eHealthInsufficient" xml:space="preserve">
+    <value>insufficient evidence</value>
+  </data>
+  <data name="E2eHealthSuspect" xml:space="preserve">
+    <value>suspect</value>
+  </data>
+  <data name="E2eHealthAvailable" xml:space="preserve">
+    <value>available</value>
+  </data>
   <data name="E2eAdaptiveSummary" xml:space="preserve">
     <value> · {0} · comparable {1}, failed {2}, latency vs baseline {3}, jitter ×{4}</value>
   </data>

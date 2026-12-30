@@ -82,13 +82,19 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     {
         if (options.IsValid && options != _requested)
         {
+            var liveChanged = options.Live() != _requested.Live();
             _requested = options;
+            if (!liveChanged)
+            {
+                return;
+            }
             _failures.Configure(options.CircuitBreaker);
             WakeWorker();
         }
     }
 
     private readonly string _selectorUrl = $"http://{Global.Loopback}:{apiPort}/proxies/{Global.ProxyTag}";
+    private readonly WebShadowComparison _shadow = new(Utils.GetConfigPath("e2e-history"), plan.Exit.Remarks);
     private readonly WebRoutePolicy _policy = new();
     private WebPageComparison _page = new();
     private readonly WebNetworkChange _network = new();
@@ -231,11 +237,13 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     {
         // A single immutable snapshot governs the whole round. Apply on this
         // worker only so the UI cannot mutate pending wins or page samples.
-        _round = _requested;
+        var snapshot = _requested;
+        _round = snapshot.Live();
         _policy.Configure(_round);
         NeedsRefresh();
         var local = DateTimeOffset.Now;
         var now = local.ToUnixTimeSeconds();
+        _ = _shadow.Prepare(local, snapshot, ct);
         var current = await ReadActiveAsync(api, ct);
         _profiles ??= await E2eProfileMap.CreateAsync(plan.Fronts.Append(plan.Exit));
         var routes = await E2eSpeedtestService.LoadRoutesAsync(plan.Fronts, plan.Exit, settings,
@@ -254,7 +262,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var followUp = _policy.Holding(now) ? null : _page.FollowUp(active, now);
         var shortlist = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
         var selected = _policy.Select(routes, now, active, _unreachable, followUp, shortlist);
-        using var trace = new WebRoundTrace(plan, _usage, _journal, _round, local, current, _policy.Adaptive, selected, shortlist);
+        using var trace = new WebRoundTrace(plan, _usage, _journal, snapshot, local, current, _policy.Adaptive, selected, shortlist);
+        trace.Verification = _policy.Verification.Select(r => plan.Tag(r.Front)).ToList();
         var results = await E2eSpeedtestService.MeasureAsync(selected, now,
             (route, token) => ProbeAsync(route, token, trace), ct, active, _round.JitterFactor);
         trace.Results = results;
@@ -267,7 +276,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
         _unreachable = results.All(r => !r.Timing.Success && !r.Timing.SoftFailure);
         await E2eSpeedtestService.SaveAsync(results);
-        if (_round != _requested)
+        if (_round != _requested.Live())
         {
             trace.Outcome = "SettingsChanged";
             return;
@@ -332,7 +341,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
                 report(AutoE2ePlan.Text("ManualChange"));
                 return;
             }
-            if (_round != _requested)
+            if (_round != _requested.Live())
             {
                 trace.Outcome = "SettingsChanged";
                 return;
@@ -356,6 +365,17 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
 
         _policy.Adaptive.Observe(results, now, cooldownMinutes > 0 ? active : null);
+        trace.Health = _policy.ObserveHealth(results, previous, now);
+        try
+        {
+            trace.Shadow = _shadow.Observe(local, snapshot, _policy.Adaptive, results, decision,
+                r => plan.Tag(r.Front), cooldownMinutes > 0 ? active : null);
+        }
+        catch (Exception)
+        {
+            // Never abort live scheduling or log potentially sensitive input.
+            trace.Shadow = new { HistoryStatus = "Failed" };
+        }
         var updated = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
         trace.Updated = updated;
         trace.After = _activeTag;
@@ -363,10 +383,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         trace.Outcome = "Complete";
         _policy.ObserveRotation(results, next.Route, updated, now);
         var pools = WebRoutePolicy.Pools(routes, next.Route, now, _round, updated);
-        if (updated != null)
-        {
-            pools = pools with { ShortlistSummary = pools.ShortlistSummary + _policy.ScheduleSummary(routes, now) };
-        }
+        pools = pools with { ShortlistSummary = pools.ShortlistSummary + _policy.ScheduleSummary(routes, now) };
         if (next.Timing.Success && decision.Ranked.FirstOrDefault(r => r != next) is { } alternative)
         {
             pools = pools with { Comparison = WebRouteComparison.Between(next, alternative) };

@@ -103,6 +103,8 @@ public partial class E2ePoolsWindow
         int Number(string key) => int.TryParse(_fields[key].Text, out var value) ? value : -1;
         return new()
         {
+            Health = CoreManager.Instance.E2eSettings.Health,
+            Shadow = CoreManager.Instance.E2eSettings.Shadow,
             Journal = CoreManager.Instance.E2eSettings.Journal,
             AdaptivePeak = CoreManager.Instance.E2eSettings.AdaptivePeak,
             Shortlist = CoreManager.Instance.E2eSettings.Shortlist,

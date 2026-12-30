@@ -7,6 +7,9 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
     private readonly string _state = detector.State.ToString();
     private readonly ConcurrentDictionary<string, List<object>> _attempts = new();
     private readonly List<object> _checks = [];
+    public WebHealthEvidence? Health { get; set; }
+    public object? Shadow { get; set; }
+    public List<string> Verification { get; set; } = [];
     public string Outcome { get; set; } = "Interrupted";
     public List<E2eResult> Results { get; set; } = [];
     public string? After { get; set; }
@@ -30,11 +33,10 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
         var tag = Tag(route);
         var result = Results.FirstOrDefault(r => r.Route == route);
         var h = route.History;
-        var provider = string.IsNullOrEmpty(route.Front.Subid) ? route.Source.Subscription : route.Front.Subid;
         return new
         {
             Route = usage.Describe(tag),
-            Provider = string.IsNullOrEmpty(provider) ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(provider)))[..16],
+            Provider = WebShadowHistory.Provider(route),
             Reference = detector.Reference(route),
             Attempts = _attempts.GetValueOrDefault(tag),
             Timing = result?.Timing,
@@ -73,6 +75,9 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
             Updated = Updated?.Members.Select(Tag),
             Samples = selected.Select(Sample),
             Evidence = Outcome == "Complete" && detector.Enabled ? detector.Evidence() : null,
+            Health,
+            Verification,
+            Shadow,
             Business,
             CooldownMinutes,
             Checks = _checks,

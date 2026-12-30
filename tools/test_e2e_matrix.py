@@ -38,7 +38,14 @@ class MatrixTests(unittest.TestCase):
             common = dict(At="2026-01-01T20:29:30+08:00", Exit="exit")
             row = dict(common, Outcome="Complete", Samples=[sample], Before="one", After="one",
                        InitialState="Peak", Updated=["one"], Evidence=dict(State="Peak", Slow=True))
-            (logs / "rounds-test.jsonl").write_text((json.dumps(row)+"\n")*5+"{", encoding="utf-8")
+            shadow = dict(EmaChoice="one", ScoreChoice="one", Samples=[dict(Tag="one", EmaMs=125)])
+            with (logs / "rounds-test.jsonl").open("w", encoding="utf-8") as out:
+                for i in range(5):
+                    updated = dict(row, At=f"2026-01-01T20:3{i}:30+08:00", Session="s" if i < 4 else "new")
+                    if i in (2, 3):
+                        updated.update(Shadow=shadow, Health=dict(Alert=True))
+                    out.write(json.dumps(updated)+"\n")
+                out.write("{")
             item = dict(Tag="one", Route=r, Host="sample.invalid", Connections=1, Up=10, Down=42)
             (logs / "traffic-test.jsonl").write_text(json.dumps(dict(common, Items=[item])), encoding="utf-8")
             tables, _ = build(root)
@@ -46,6 +53,11 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(tables["performance"][2][0][10], 120)
             self.assertEqual(tables["domains"][2][0][:3], ["sample.invalid", "sub", "front"])
             self.assertEqual(tables["evidence"][2][0][7], "Slow")
+            self.assertEqual(len(tables["shadow"][2]), 2)
+            self.assertEqual(tables["shadow"][2][1][-3:], [120, 120, 120])
+            self.assertEqual(tables["shadow"][2][0][-3:], [None, None, None])
+            self.assertTrue(tables["evidence"][2][1][-1])
+            self.assertEqual(tables["probes"][2][1][20], 125)
             for _, headers, rows in tables.values():
                 for values in rows:
                     self.assertEqual(len(headers.split()), len(values))

@@ -39,7 +39,8 @@ def build(root, catalog=(), snapshot=None):
     evidence, switches = [], []
     slots = {}
     labels = ["平时", "高峰"]
-    events, probes = [], []
+    events, probes, comparisons = [], [], []
+    previous_round = None
 
     def register(row, exit_name):
         tag = row["Tag"]
@@ -63,6 +64,36 @@ def build(root, catalog=(), snapshot=None):
             events.append(entry["At"])
             # Fixed local periods keep the two cohorts comparable across settings edits.
             peak = int(parse(entry["At"]).hour >= 18)
+            shadow = entry.get("Shadow") or {}
+            health = entry.get("Health") or {}
+            signals = {x["Tag"]: x for x in shadow.get("Samples", [])}
+            if previous_round:
+                prev, comparison = previous_round
+                gap = (parse(entry["At"]) - parse(prev["At"])).total_seconds()
+                if (0 < gap <= 600 and prev.get("Session") and prev["Session"] == entry.get("Session")
+                        and prev["Exit"] == entry["Exit"]):
+                    observed = {x["Route"]["Tag"]: x["Timing"] for x in entry["Samples"]}
+                    for index, key in enumerate(("After", "ScoreChoice", "EmaChoice")):
+                        choice = prev["After"] if key == "After" else prev["Shadow"].get(key)
+                        t = observed.get(choice)
+                        if t:
+                            comparison[-3+index] = t["Cost"] if t["Success"] else "失败"
+            previous_round = None
+            if shadow:
+                tail = shadow.get("Tail") or {}
+
+                def node(tag):
+                    return nodes[tag][1] if tag in nodes else tag
+
+                comparison = [entry["At"][:19], shadow.get("HistoryStatus"), health.get("Global"),
+                              (shadow.get("GuardedEvidence") or {}).get("State"),
+                              (shadow.get("MixedEvidence") or {}).get("State"),
+                              node(entry["Before"]), node(entry["After"]), node(shadow.get("ScoreChoice")),
+                              node(shadow.get("EmaChoice")), shadow.get("MarginMs"), tail.get("ThresholdMs"),
+                              tail.get("Hits"), tail.get("WouldRecheck"), tail.get("WouldBypassHold"),
+                              entry["After"], shadow.get("ScoreChoice"), shadow.get("EmaChoice"), None, None, None]
+                comparisons.append(comparison)
+                previous_round = entry, comparison
             for sample in entry["Samples"]:
                 tag = sample["Route"]["Tag"]
                 timing = sample["Timing"]
@@ -70,6 +101,8 @@ def build(root, catalog=(), snapshot=None):
                 decision = entry.get("Decision") or {}
                 ranking = decision.get("Ranked", [])
                 baseline = sample.get("Reference") or {}
+                signal = signals.get(tag, {})
+                reference = signal.get("History") or {}
                 status = ("OK" if timing["Success"] else "Timeout" if timing["TimedOut"]
                           else f"Proxy {timing['ProxyStatus']}" if timing["ProxyStatus"]
                           else f"HTTP {timing['HttpStatus']}" if timing["HttpStatus"] else "Failed")
@@ -78,7 +111,10 @@ def build(root, catalog=(), snapshot=None):
                                timing["ThirdMs"] or None, timing["Cost"] if timing["Success"] else None,
                                sample["Score"], sample["JitterMs"], baseline.get("Cost"), baseline.get("Jitter"),
                                ranking.index(tag)+1 if tag in ranking else None, timing["Retried"],
-                               decision.get("Reason"), tag])
+                               decision.get("Reason"), tag, signal.get("EmaMs"), (reference.get("Center") or {}).get("Cost"),
+                               (signal.get("Guarded") or {}).get("Cost"), (signal.get("Mixed") or {}).get("Cost"),
+                               signal.get("FirstRatio"), signal.get("WarmRatio"), reference.get("Samples"),
+                               reference.get("Buckets"), tag in entry.get("Verification", [])])
                 counts[tag, "featured"] += int(tag in (entry.get("Updated") or []))
                 counts[tag, "selected"] += int(tag == entry["After"])
             e = entry.get("Evidence") or {}
@@ -88,7 +124,12 @@ def build(root, catalog=(), snapshot=None):
             evidence.append([entry["At"][:19], entry["InitialState"], e.get("State"), e.get("Comparable"),
                              e.get("Failed"), e.get("LatencyRatio"), e.get("JitterRatio"), " ".join(flags),
                              e.get("BadVotes"), e.get("GoodVotes"), e.get("Refresh"),
-                             (entry.get("Decision") or {}).get("Reason"), entry["Before"], entry["After"]])
+                             (entry.get("Decision") or {}).get("Reason"), entry["Before"], entry["After"],
+                             health.get("Global"), health.get("Active"), health.get("Availability"),
+                             health.get("BaselineMs"), health.get("DegradedRounds"), health.get("Total"),
+                             health.get("Failed"), health.get("Unreferenced"), health.get("FailedProviders"),
+                             health.get("Timeouts"), health.get("ProxyErrors"), health.get("SoftFailures"),
+                             health.get("Votes"), health.get("Alert")])
 
     def match(row, exit_name):
         key = identity(row, exit_name)
@@ -193,8 +234,9 @@ def build(root, catalog=(), snapshot=None):
         "domains": ("域名归属", "域名 订阅 节点 策略组 连接数 上传B 下载B 最近观测 标签", domain_rows),
         "mapping": ("节点映射", "订阅 节点 策略组 落地 标签 月付", mapping),
         "switches": ("启用与切换", "时间 原因 原节点 订阅 节点 策略组 落地 当时标签", switches[::-1]),
-        "probes": ("逐轮测速", "时间 订阅 节点 策略组 测前选中 测后选中 精选 状态 首次ms 二次ms 三次ms 综合ms 排序分 抖动ms 基线ms 基线抖动 排名 重试 选路依据 标签", probes[::-1]),
-        "evidence": ("拥堵证据", "时间 初始 结果 可比 失败 延迟比 抖动比 信号 拥堵票 恢复票 补测 选路依据 之前 之后", evidence[::-1])
+        "probes": ("逐轮测速", "时间 订阅 节点 策略组 测前选中 测后选中 精选 状态 首次ms 二次ms 三次ms 综合ms 排序分 抖动ms 基线ms 基线抖动 排名 重试 选路依据 标签 EMA毫秒 分段基线 修正基线 混合基线 首次比 复用比 历史样本 时间桶 复核候选", probes[::-1]),
+        "evidence": ("拥堵证据", "时间 初始 结果 可比 失败 延迟比 抖动比 信号 拥堵票 恢复票 补测 选路依据 之前 之后 全局 测前线路 抽测可用性 短期基线 劣化轮 非软样本 硬失败 无基线失败 失败订阅 超时 代理错误 软失败 失败票 告警", evidence[::-1]),
+        "shadow": ("后台对照", "时间 历史状态 全局 修正判定 混合判定 测前 实际 评分建议 EMA建议 门槛ms 长尾线ms 尖峰数 建议复测 模拟绕过保持 实际标签 评分标签 EMA标签 下轮实际ms 下轮评分ms 下轮EMAms", comparisons[::-1])
     }
     span = f"{min(events)[:16]} — {max(events)[:16]}" if events else "暂无记录"
     scope = f"当前连接快照 {snapshot['At'][:19]}" if snapshot and not files else "本地采样记录" if files else "暂无连接样本"
@@ -233,6 +275,7 @@ subscriptions:'包含历史有记录的线路。直连单列。',domains:'按下
 mapping:'标签对应 sing-box 日志中的双跳出站。空白月付表示缺少计费标记。',
 switches:'按最近时间优先展示。Initial 表示启动，Confirmed 表示复测确认。',
 probes:'点击表头排序。每条线路每轮一行，重试后取最后一次结果。全部尝试保留在原始 JSONL 文件中。',
+shadow:'评分与 EMA 建议仅比较本批排序和即时优势。下轮三列取同会话 10 分钟内紧接的完整轮次，空白表示没有共同观测，失败单列标记。',
 evidence:'Inconclusive 表示证据不足。Slow、Noisy、Failing、Trips 分别表示延迟、抖动、失败率和业务熔断信号。'};
 let rows,idx,sign;
 function render(){

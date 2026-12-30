@@ -137,10 +137,12 @@ public sealed partial class WebRoutePolicy
 
     public void Configure(WebRouteSettings settings)
     {
+        settings = settings.Live();
         if (_settings == settings)
         {
             return;
         }
+        ResetHealth();
         _settings = WebRouteSettings.Validated(settings);
         Adaptive.Configure(_settings);
         _trial = null;
@@ -152,6 +154,7 @@ public sealed partial class WebRoutePolicy
 
     private bool TrackDegradation(E2eResult current)
     {
+        ActiveBaselineMs = null;
         var key = current.Route.Overall?.RouteKey ?? current.Route.History.RouteKey;
         if (_baselineRoute != key)
         {
@@ -169,6 +172,7 @@ public sealed partial class WebRoutePolicy
         {
             var ordered = _baseline.Order().ToArray();
             var typical = ordered[ordered.Length / 2];
+            ActiveBaselineMs = typical;
             if (cost > typical * (1 + _settings.DegradedPercent / 100d))
             {
                 // Freeze the healthy reference during a short burst of congestion.
@@ -305,6 +309,16 @@ public sealed partial class WebRoutePolicy
         {
             PrepareSchedule(routes, active, shortlist, now);
             selected.Add(active);
+            Verification = [];
+            if (_verify && !AwaitingConfirmation)
+            {
+                _verify = false;
+                Verification = RankedAlternatives(routes, active, now, _settings)
+                    .Where(r => Provider(r).Length > 0 && r.Statistics.Reliability >= _settings.Shortlist.ReliabilityPercent / 100d
+                        && r.Statistics.Samples >= _settings.Shortlist.MinSuccesses)
+                    .DistinctBy(Provider).Take(2).ToList();
+                Add(Verification, 2);
+            }
             // Cover missing profiles once, including additions after a subscription refresh.
             // Never displace a pending confirmation or repeat the sweep on time-slot changes.
             if (!AwaitingConfirmation && routes.Count > E2eSpeedtestService.ProbeLimit)
@@ -338,7 +352,7 @@ public sealed partial class WebRoutePolicy
             var pending = routes.Where(r => r != active && _refresh.ContainsKey(r.Front.IndexId))
                 .OrderBy(r => _refresh[r.Front.IndexId]);
             Add(pending, E2eSpeedtestService.ProbeLimit);
-            if (selected.Count > 1)
+            if (selected.Count > 1 + Verification.Count)
             {
                 return selected;
             }

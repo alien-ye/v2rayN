@@ -308,6 +308,7 @@ public sealed partial class WebRoutePolicy
         if (active != null)
         {
             PrepareSchedule(routes, active, shortlist, now);
+            CaptureHealthCandidates(routes);
             selected.Add(active);
             Verification = [];
             if (_verify && !AwaitingConfirmation)
@@ -317,6 +318,7 @@ public sealed partial class WebRoutePolicy
                     .Where(r => Provider(r).Length > 0 && r.Statistics.Reliability >= _settings.Shortlist.ReliabilityPercent / 100d
                         && r.Statistics.Samples >= _settings.Shortlist.MinSuccesses)
                     .DistinctBy(Provider).Take(2).ToList();
+                _verificationOutstanding = Verification.Count > 0;
                 Add(Verification, 2);
             }
             // Cover missing profiles once, including additions after a subscription refresh.

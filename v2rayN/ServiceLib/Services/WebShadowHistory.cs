@@ -9,7 +9,7 @@ public sealed record WebHistoryBaseline(WebReference Center, double First, doubl
 internal sealed class WebShadowHistory
 {
     private sealed record Node([property: JsonPropertyName("Node")] string Name);
-    private sealed record Sample(Node Route, WebTiming Timing, string Provider);
+    private sealed record Sample(Node Route, WebTiming? Timing, string Provider);
     private sealed record Round(string Outcome, DateTimeOffset At, string Exit, List<Sample> Samples);
     private sealed record Observation(long At, WebTiming Timing);
     private readonly Dictionary<(string, string), WebHistoryBaseline> _values = new();
@@ -67,7 +67,8 @@ internal sealed class WebShadowHistory
                         && !string.IsNullOrEmpty(s.Provider));
                     foreach (var group in samples.GroupBy(s => (s.Provider, s.Route.Name)))
                     {
-                        if (group.Count() != 1 || !group.First().Timing.Success)
+                        // A missing timing invalidates only this sample, not the whole round.
+                        if (group.Count() != 1 || group.First().Timing is not { Success: true } timing)
                         {
                             continue;
                         }
@@ -75,7 +76,7 @@ internal sealed class WebShadowHistory
                         {
                             groups[group.Key] = values = [];
                         }
-                        values.Add(new(round.At.ToUnixTimeSeconds(), group.First().Timing));
+                        values.Add(new(round.At.ToUnixTimeSeconds(), timing));
                     }
                 }
             }

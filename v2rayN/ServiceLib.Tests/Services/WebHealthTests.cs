@@ -127,12 +127,14 @@ public class WebHealthTests
             {
                 var at = Day.AddDays(-1).AddMinutes(i * 30);
                 var sample = new { Provider = provider, Route = new { Node = "r0" }, Timing = new WebTiming(100, 100) };
+                // A sibling without timing must not discard the valid sample.
+                var missing = new { Provider = provider, Route = new { Node = "r1" }, Timing = (WebTiming?)null };
                 File.AppendAllText(path, JsonSerializer.Serialize(new
                 {
                     At = at,
                     Exit = i != 10 && i != 11 ? "exit" : "other",
                     Outcome = "Complete",
-                    Samples = new[] { sample }
+                    Samples = i == 0 ? new object[] { sample, missing } : new object[] { sample }
                 }) + "\n");
             }
             File.AppendAllText(path, "{broken\n");
@@ -177,5 +179,90 @@ public class WebHealthTests
         {
             File.Delete(path);
         }
+    }
+
+    [Test]
+    public async Task SuspectBatch_ShortensCadence_AndSustainedOutageAlertsOnce()
+    {
+        var p = new WebRoutePolicy();
+        var routes = Routes();
+        var now = Day.ToUnixTimeSeconds();
+        var list = new WebShortlist(false, 11, routes);
+        var bad = Batch(routes.Take(7).ToList(), 200, 0);
+        p.Select(routes, now, routes[0], shortlist: list);
+        await p.WaitSeconds(0).Should().BeEqualTo(300);
+        await p.ObserveHealth(bad, bad[0], now).Alert.Should().BeFalse();
+        // The next vote must arrive inside MaxGapSeconds at the regular cadence.
+        await p.WaitSeconds(0).Should().BeEqualTo(10);
+        p.Select(routes, now + 10, routes[0], shortlist: list);
+        await p.ObserveHealth(bad, bad[0], now + 10).Alert.Should().BeTrue();
+        await p.WaitSeconds(0).Should().BeEqualTo(10);
+        p.Select(routes, now + 20, routes[0], shortlist: list);
+        await p.Verification.Count.Should().BeEqualTo(2);
+        await p.ObserveHealth(bad, bad[0], now + 20).Alert.Should().BeFalse();
+        await p.WaitSeconds(0).Should().BeEqualTo(300);
+        // A sustained outage at the regular cadence stays one episode.
+        p.Select(routes, now + 400, routes[0], shortlist: list);
+        var h = p.ObserveHealth(bad, bad[0], now + 400);
+        await h.Alert.Should().BeFalse();
+        await h.Availability.Should().BeEqualTo("Degraded");
+        await p.WaitSeconds(0).Should().BeEqualTo(300);
+        // A small confirmation pair is neutral; a healthy batch ends the episode.
+        await p.ObserveHealth(bad.Take(2).ToList(), bad[0], now + 410).Alert.Should().BeFalse();
+        var good = Batch(routes.Take(7).ToList(), 200, 200);
+        await p.ObserveHealth(good, good[0], now + 700).Votes.Should().BeEqualTo(0);
+        p.ObserveHealth(bad, bad[0], now + 1000);
+        await p.ObserveHealth(bad, bad[0], now + 1010).Alert.Should().BeTrue();
+    }
+
+    [Test]
+    public async Task UnseenAndStrikingFronts_DoNotVote()
+    {
+        var p = new WebRoutePolicy();
+        var routes = Routes();
+        var now = Day.ToUnixTimeSeconds();
+        for (var i = 1; i < 5; i++)
+        {
+            routes[i].History.Samples = 0;
+            routes[i].History.TypicalMs = 0;
+            routes[i].History.LastProbe = 0;
+        }
+        routes[5].History.Strikes = 1;
+        routes[6].History.Strikes = 1;
+        var batch = Batch(routes.Take(7).ToList(), 200, 0);
+        for (var i = 0; i < 2; i++)
+        {
+            p.Select(routes, now + 2 * i, routes[0]);
+            var h = p.ObserveHealth(batch, batch[0], now + 2 * i);
+            await h.Availability.Should().BeEqualTo("Insufficient");
+            await h.Votes.Should().BeEqualTo(0);
+            await h.Alert.Should().BeFalse();
+        }
+    }
+
+    [Test]
+    public async Task AbandonedRound_KeepsVerificationRequest()
+    {
+        var p = new WebRoutePolicy();
+        var routes = Routes();
+        var now = Day.ToUnixTimeSeconds();
+        var bad = Batch(routes.Take(7).ToList(), 200, 0);
+        p.Select(routes, now, routes[0]);
+        p.ObserveHealth(bad, bad[0], now);
+        p.Select(routes, now + 10, routes[0]);
+        await p.ObserveHealth(bad, bad[0], now + 10).Alert.Should().BeTrue();
+        p.EndRound();
+        await p.Health.Should().NotBeNull();
+        p.Select(routes, now + 20, routes[0]);
+        await p.Verification.Count.Should().BeEqualTo(2);
+        // Settings change, manual switch or exception before ObserveHealth.
+        p.EndRound();
+        await p.Health.Should().BeNull();
+        p.Select(routes, now + 30, routes[0]);
+        await p.Verification.Count.Should().BeEqualTo(2);
+        p.ObserveHealth(bad, bad[0], now + 30);
+        p.EndRound();
+        p.Select(routes, now + 40, routes[0]);
+        await p.Verification.Count.Should().BeEqualTo(0);
     }
 }

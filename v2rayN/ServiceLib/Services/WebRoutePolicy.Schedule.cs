@@ -91,14 +91,14 @@ public sealed partial class WebRoutePolicy
         }
     }
 
-    private int Cadence => _verify ? _settings.ConfirmSeconds : Adaptive.Pending != WebRefreshReason.None ? 5
+    private int Cadence => _verify ? _settings.ConfirmSeconds : _suspect ? SuspectSeconds : Adaptive.Pending != WebRefreshReason.None ? 5
         : _refresh.Count > 0 ? _settings.Shortlist.RefreshSeconds
         : Adaptive.Transitioning ? Math.Min(_cadence, 30) : _cadence;
 
     // Start-to-start budget, with breathing room after slow batches. Never
     // overlap probes or try to replay missed intervals after a long pause.
     public int WaitSeconds(long elapsedMs) =>
-        _verify || _settings.Shortlist.Enabled && _settings.Shortlist.CoverageMinutes > 0 || _refresh.Count > 0
+        _verify || _suspect || _settings.Shortlist.Enabled && _settings.Shortlist.CoverageMinutes > 0 || _refresh.Count > 0
             ? Math.Max(5, Cadence - (int)(elapsedMs / 1000))
             : _settings.IntervalMinutes * 60;
 

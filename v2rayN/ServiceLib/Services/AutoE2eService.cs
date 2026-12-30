@@ -235,6 +235,19 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
 
     public async Task RunRoundAsync(HttpClient api, CancellationToken ct)
     {
+        try
+        {
+            await RunRoundCoreAsync(api, ct);
+        }
+        finally
+        {
+            // Early returns and exceptions skip ObserveHealth.
+            _policy.EndRound();
+        }
+    }
+
+    private async Task RunRoundCoreAsync(HttpClient api, CancellationToken ct)
+    {
         // A single immutable snapshot governs the whole round. Apply on this
         // worker only so the UI cannot mutate pending wins or page samples.
         var snapshot = _requested;

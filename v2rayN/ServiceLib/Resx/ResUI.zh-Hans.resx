@@ -2101,6 +2101,12 @@
   <data name="E2eSwitchedFrom" xml:space="preserve">
     <value>切换原因（原线路 {0}）</value>
   </data>
+  <data name="E2eTrafficStall" xml:space="preserve">
+    <value>流量停滞 · {0} 秒内 {1} 条新连接、{2} 个域名、下行 0 B · 开始复测</value>
+  </data>
+  <data name="E2eReasonStallCheck" xml:space="preserve">
+    <value>停滞复测未确认线路故障</value>
+  </data>
   <data name="E2eManualChange" xml:space="preserve">
     <value>E2E · 探测期间线路已被手动更改，取消本轮自动切换</value>
   </data>

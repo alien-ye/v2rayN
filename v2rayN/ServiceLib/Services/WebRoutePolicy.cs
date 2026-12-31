@@ -37,7 +37,8 @@ public enum WebRouteReason
     BusinessFailover,
     BusinessUnverified,
     SharedFailure,
-    CrossCheckFailover
+    CrossCheckFailover,
+    StallCheck
 }
 
 public record WebSwitchMargin(int MinimumMs, int MaximumMs, double GainPercent, double RelativeMs)
@@ -436,7 +437,7 @@ public sealed partial class WebRoutePolicy
         return selected;
     }
 
-    public WebRouteDecision Choose(E2eResult current, List<E2eResult> results, long now, bool building = false)
+    public WebRouteDecision Choose(E2eResult current, List<E2eResult> results, long now, bool building = false, bool verifyOnly = false)
     {
         var ranked = results.Where(r => r.Timing.Success).OrderBy(r => r.Cost).ToList();
         // Compare to the raw winner, never chain several small concessions.
@@ -452,6 +453,11 @@ public sealed partial class WebRoutePolicy
             }
         }
         var best = ranked.FirstOrDefault();
+        // An extra stall check cannot earn a latency win or consume one.
+        if (verifyOnly && current.Timing.Success)
+        {
+            return new(current, current, ranked, WebRouteReason.StallCheck);
+        }
         var degraded = TrackDegradation(current);
         var pending = _challenger;
         _challenger = null;

@@ -44,6 +44,7 @@ public static class WebRouteLog
         {
             WebRouteReason.TargetBusy => Text("ReasonTargetBusy", current.Timing.HttpStatus),
             WebRouteReason.Degraded => Text("ReasonDegraded"),
+            WebRouteReason.StallCheck => Text("ReasonStallCheck"),
             WebRouteReason.Building => Text("ReasonBuilding"),
             WebRouteReason.Hold => Text("ReasonHold", decision.HoldSeconds),
             WebRouteReason.AllFailed => Text("ReasonAllFailed"),

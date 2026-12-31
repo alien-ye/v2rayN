@@ -107,32 +107,44 @@ public sealed class WebTrafficSampler(AutoE2ePlan plan)
     }
 
     internal async Task RunAsync(int port, WebRouteUsage usage, WebProbeJournal journal,
-        Func<WebJournalSettings> read, CancellationToken ct)
+        Func<WebRouteSettings> read, Func<string?> active, Action<WebStallEvidence> wake, CancellationToken ct)
     {
+        var detector = new WebTrafficStall();
         using var api = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             Timeout = TimeSpan.FromSeconds(2)
         };
         while (!ct.IsCancellationRequested)
         {
-            var options = read();
-            if (options.Domains)
+            var snapshot = read();
+            var options = snapshot.Journal;
+            var stall = snapshot.TrafficStall;
+            var interval = stall.Enabled ? Math.Min(options.SampleSeconds, stall.WindowSeconds / 3) : options.SampleSeconds;
+            if (options.Domains || stall.Enabled)
             {
                 try
                 {
                     var data = await api.GetFromJsonAsync<ClashConnections>($"http://{Global.Loopback}:{port}/connections", ct);
-                    if (read().Domains && data?.connections != null)
+                    if (data?.connections == null)
+                    {
+                        detector.Reset();
+                    }
+                    else
                     {
                         var at = DateTimeOffset.Now;
                         var rows = Sample(data.connections);
-                        if (rows.Count > 0)
+                        if (detector.Observe(active(), rows, at, stall, interval) is { } signal && read().TrafficStall == stall)
+                        {
+                            wake(signal);
+                        }
+                        if (rows.Count > 0 && options.Domains && read().Journal.Domains)
                         {
                             journal.Append(true, at, options, new
                             {
                                 Version = 1,
                                 usage.Session,
                                 At = at,
-                                options.SampleSeconds,
+                                SampleSeconds = interval,
                                 Exit = plan.Exit.Remarks,
                                 Items = rows.Select(r => new { r.Tag, r.Host, r.Connections, r.Up, r.Down, Route = usage.Describe(r.Tag) })
                             });
@@ -141,14 +153,16 @@ public sealed class WebTrafficSampler(AutoE2ePlan plan)
                 }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or IOException)
                 {
-                    // Controller unavailable. Keep the last counters until it recovers.
+                    // Keep journal counters, but require a fresh observation window.
+                    detector.Reset();
                 }
             }
             else
             {
+                detector.Reset();
                 _previous.Clear();
             }
-            await Task.Delay(TimeSpan.FromSeconds(options.Domains ? options.SampleSeconds : 1), ct);
+            await Task.Delay(TimeSpan.FromSeconds(options.Domains || stall.Enabled ? interval : 1), ct);
         }
     }
 }

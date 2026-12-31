@@ -12,6 +12,20 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     private readonly WebProbeJournal _journal = new(Utils.GetConfigPath("e2e-history"), report);
     private volatile string? _activeTag;
     private string? _burstTag;
+    private WebStallEvidence? _stall;
+
+    private void OnStall(WebStallEvidence signal)
+    {
+        lock (_changed)
+        {
+            if (signal.Tag == _activeTag && _requested.TrafficStall.Enabled)
+            {
+                _stall = signal;
+                WakeWorker();
+            }
+        }
+    }
+
     internal bool UsesAny(HashSet<string> ids) =>
         plan.GroupSubscriptions.Overlaps(ids) || ids.Contains(plan.Exit.Subid) || plan.Fronts.Any(p => ids.Contains(p.Subid));
 
@@ -83,6 +97,10 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         if (options.IsValid && options != _requested)
         {
             var liveChanged = options.Live() != _requested.Live();
+            if (options.TrafficStall != _requested.TrafficStall)
+            {
+                _stall = null;
+            }
             _requested = options;
             if (!liveChanged)
             {
@@ -114,7 +132,8 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
     {
         _failures.Configure(_requested.CircuitBreaker);
         using var background = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var sampling = new WebTrafficSampler(plan).RunAsync(apiPort, _usage, _journal, () => _requested.Journal, background.Token);
+        var sampling = new WebTrafficSampler(plan).RunAsync(apiPort, _usage, _journal, () => _requested,
+            () => _activeTag, OnStall, background.Token);
         using var api = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             Timeout = TimeSpan.FromSeconds(5)
@@ -229,7 +248,11 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         if (_activeTag != tag)
         {
             _failures.Select(tag, tag == expected && minutes > 0 ? Environment.TickCount64 : null);
-            _activeTag = tag;
+            lock (_changed)
+            {
+                _stall = null;
+                _activeTag = tag;
+            }
         }
         return tag;
     }
@@ -268,6 +291,17 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             _page = new();
         }
         _page.Configure(_round);
+        WebStallEvidence? stall;
+        lock (_changed)
+        {
+            stall = _stall;
+            _stall = null;
+        }
+        if (stall != null && (stall.Tag != current || snapshot.TrafficStall != _requested.TrafficStall
+            || (local - stall.At).TotalSeconds > stall.WindowSeconds))
+        {
+            stall = null;
+        }
         var burst = Interlocked.Exchange(ref _burstTag, null) == current;
         var active = routes.Single(r => plan.Tag(r.Front) == current);
         _building = routes.Count > E2eSpeedtestService.ProbeLimit && !_policy.AwaitingConfirmation
@@ -277,6 +311,11 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         var shortlist = WebShortlist.Build(routes, local, _round, _policy.Adaptive.MeasuredPeak);
         var selected = _policy.Select(routes, now, active, _unreachable, followUp, shortlist);
         using var trace = new WebRoundTrace(plan, _usage, _journal, snapshot, local, current, _policy.Adaptive, selected, shortlist);
+        trace.TrafficStall = stall;
+        if (stall != null)
+        {
+            report(string.Format(AutoE2ePlan.Text("TrafficStall"), stall.WindowSeconds, stall.Connections, stall.Domains));
+        }
         trace.HealthOnly = _policy.HealthOnly;
         trace.KnownBeforeProbe = selected.Where(_policy.KnownBeforeProbe).ToHashSet();
         trace.CanVote = selected.Where(_policy.CanVote).ToHashSet();
@@ -300,7 +339,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
             return;
         }
         var previous = results.Single(r => r.Route == active);
-        var decision = _policy.Choose(previous, results, now, _building);
+        var decision = _policy.Choose(previous, results, now, _building, verifyOnly: stall != null);
         var evidence = _failures.Snapshot(Environment.TickCount64);
         if (initialEvidence.Tripped && !evidence.Tripped)
         {
@@ -315,15 +354,20 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
         decision = await WebRouteFailureMonitor.VerifyAsync(decision, evidence, settings.SpeedPingTestUrl, Check, ct);
         var crossCheck = evidence.Tripped ? CrossCheckResult.Skipped
-            : await WebRouteCrossCheck.CheckAsync(decision, burst, settings.SpeedPingTestUrl, Check, ct);
+            : await WebRouteCrossCheck.CheckAsync(decision, burst || stall != null, settings.SpeedPingTestUrl, Check, ct);
         if (crossCheck == CrossCheckResult.Failover)
         {
             var backup = decision.Ranked.First(r => r.Route != active && r.Timing.Success);
             decision = new(previous, backup, decision.Ranked, WebRouteReason.CrossCheckFailover);
         }
+        if (stall != null && snapshot.TrafficStall != _requested.TrafficStall)
+        {
+            trace.Outcome = "SettingsChanged";
+            return;
+        }
         var next = decision.Selected;
         WebPageResult? page = null;
-        if (!evidence.Tripped && crossCheck == CrossCheckResult.Skipped && !_building && next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
+        if (stall == null && !evidence.Tripped && crossCheck == CrossCheckResult.Skipped && !_building && next == previous && !_policy.AwaitingConfirmation && !_policy.Holding(now)
             && _page.Candidate(previous, results, now) is { } other)
         {
             // Sequential requests avoid measuring competition on the shared exit.

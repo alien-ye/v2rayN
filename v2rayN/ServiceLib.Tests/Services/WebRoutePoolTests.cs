@@ -348,6 +348,23 @@ public class WebRoutePoolTests
     }
 
     [Test]
+    public async Task StallCheck_OnlyFailsOverWithFailedCurrentAndWorkingBackup()
+    {
+        var policy = new WebRoutePolicy();
+        var active = new E2eResult(Route(1, 500), new(500, 500));
+        var backup = new E2eResult(Route(2, 100), new(100, 100));
+        var failed = active with { Timing = new(0, 0, TimedOut: true) { Retried = true } };
+        var busy = active with { Timing = new(0, 0, HttpStatus: 503) };
+        var check = policy.Choose(active, [active, backup], Now, verifyOnly: true);
+        await check.Selected.Should().BeEqualTo(active);
+        await check.Reason.Should().BeEqualTo(WebRouteReason.StallCheck);
+        await policy.AwaitingConfirmation.Should().BeFalse();
+        await policy.Choose(busy, [busy, backup], Now, verifyOnly: true).Selected.Should().BeEqualTo(busy);
+        await policy.Choose(failed, [failed], Now, verifyOnly: true).Selected.Should().BeEqualTo(failed);
+        await policy.Choose(failed, [failed, backup], Now, verifyOnly: true).Selected.Should().BeEqualTo(backup);
+    }
+
+    [Test]
     [Arguments("A", CrossCheckResult.Healthy)]
     [Arguments("FFA", CrossCheckResult.Inconclusive)]
     [Arguments("R", CrossCheckResult.Inconclusive)]

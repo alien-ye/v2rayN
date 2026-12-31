@@ -101,6 +101,31 @@ A trip can override a healthy primary score and the minimum hold. The best succe
 
 自动策略运行时，在已有 JSON 顶层增加 `CircuitBreaker`。未填写时沿用默认值。先复测，跨目标错误达标后验证备用，成功切换才冷却旧线路。检查公共故障时暂缓连续熔断。保留原有主探测故障转移。旧版不识别新字段，回滚时恢复原 JSON。
 
+### Silent traffic stalls / 流量停滞
+
+Merge this section into the top level of `guiConfigs/e2e-routing.json`. Changes take effect on the next sampler cycle and reset the observation window without clearing pending latency wins. Older files use these defaults.
+
+```json
+{
+  "TrafficStall": {
+    "Enabled": true,
+    "WindowSeconds": 30,
+    "MinConnections": 15,
+    "MinDomains": 5,
+    "RecheckSeconds": 60
+  }
+}
+```
+
+- While an automatic E2E group runs, observe the active selector's connection deltas from the local controller. A full window with zero received bytes, enough new connections and enough distinct hostnames on those connections wakes the probe worker. Direct traffic, old routes and pinned probes are excluded. IP literals do not count as domains. Any active download resets the window, including bytes on an existing connection.
+- The sampler polls every `Journal.SampleSeconds` seconds, capped at one third of the window (rounded down) when enabled. The initial snapshot, controller loss, a route change or a gap exceeding three intervals requires a fresh baseline. Short connections between snapshots may be invisible. A single busy download can mask a partial outage.
+- Recheck at most once per `RecheckSeconds` on the same route. A stall alone never trips the business breaker. With a healthy primary, the stall check cannot award a latency win or initiate a page comparison. Existing failure rules still apply. Two hard failures on the active route plus a successful alternative permit failover. When appropriate an independent Cloudflare 204 check requires two connection failures with a working alternative. A simultaneous business breaker retains its own verification rules.
+- With `Journal.Domains` off, the sampler still works in memory. Round records include only aggregate stall evidence and the route tag. The matrix marks affected rounds with `TrafficStall`. Disable both domain logging and stall detection to stop connection polling.
+
+自动 E2E 策略组运行时，默认在当前链路连续 30 秒下行 0 B、新增至少 15 条连接且覆盖至少 5 个域名时唤醒复测。直连、旧链路和测速请求不计入。停滞信号只触发复测，故障确认且有可用备用线路才执行故障切换。同一路线持续停滞时默认每 60 秒最多复测一次。单节点模式不启用此机制。采样可能漏掉短连接，其他连接持续下载也可能掩盖局部故障。
+
+`WindowSeconds` 范围 10–300 秒，`MinConnections` 范围 2–10000，`MinDomains` 范围 2–100，`RecheckSeconds` 范围 10–3600 秒。修改后热加载并重新积累窗口。关闭域名记录仍可检测，轮次记录只保存停滞统计和线路标识。
+
 ### Local usage journal
 
 `guiConfigs/e2e-usage.jsonl` appends one JSON event per line. Start opens a segment. Switch closes From and opens To, Stop closes From. At and Since include the local offset. DurationMs measures elapsed selector time for From, including idle time. It cannot measure transferred bytes or existing connections on the previous route. Reason distinguishes confirmed latency, degraded performance, monthly preference, page comparison, primary failure, cross-check, business failure and observed external changes. The worker samples the selector about every five seconds while waiting. Changes between observations can be missed. Checkpoint records cumulative elapsed time every minute when observed. Group by Session and Since, prefer the closing Switch or Stop, and use only the last checkpoint if a crash leaves a segment open. Never add checkpoints together. Node, subscription, group and exit labels are local private data. The usage file omits access destinations, raw errors and credentials. Archive or remove older logs when the client is closed.

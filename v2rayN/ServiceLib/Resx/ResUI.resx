@@ -2109,6 +2109,12 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2eSwitchedFrom" xml:space="preserve">
     <value>Switched from {0}</value>
   </data>
+  <data name="E2eTrafficStall" xml:space="preserve">
+    <value>Traffic stall · {0}s · {1} new connections across {2} hosts · 0 B received · checking route</value>
+  </data>
+  <data name="E2eReasonStallCheck" xml:space="preserve">
+    <value>Stall check did not confirm a route failure</value>
+  </data>
   <data name="E2eManualChange" xml:space="preserve">
     <value>E2E · Selection changed during probing. Skipped automatic switch.</value>
   </data>

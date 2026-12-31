@@ -121,6 +121,8 @@ def build(root, catalog=(), snapshot=None):
             flags = [name for name in ("Slow", "Noisy", "Failing", "Inconclusive") if e.get(name)]
             if e.get("TrippedProviders", 0) >= 2:
                 flags.append("Trips")
+            if entry.get("TrafficStall"):
+                flags.append("TrafficStall")
             evidence.append([entry["At"][:19], entry["InitialState"], e.get("State"), e.get("Comparable"),
                              e.get("Failed"), e.get("LatencyRatio"), e.get("JitterRatio"), " ".join(flags),
                              e.get("BadVotes"), e.get("GoodVotes"), e.get("Refresh"),

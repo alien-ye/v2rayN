@@ -18,6 +18,7 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
     public string? After { get; set; }
     public WebRouteDecision? Decision { get; set; }
     public WebPageResult? Page { get; set; }
+    public WebStallEvidence? TrafficStall { get; set; }
     public WebFailureEvidence Business { get; set; }
     public CrossCheckResult CrossCheck { get; set; }
     public int CooldownMinutes { get; set; }
@@ -84,6 +85,7 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
             Health,
             Verification,
             Shadow,
+            TrafficStall,
             Business,
             CooldownMinutes,
             Checks = _checks,

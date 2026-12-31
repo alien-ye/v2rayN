@@ -78,6 +78,19 @@ public sealed record WebJournalSettings
     public int RetentionDays { get; init; } = 14;
 }
 
+public sealed record WebStallSettings
+{
+    public bool Enabled { get; init; } = true;
+    public int WindowSeconds { get; init; } = 30;
+    public int MinConnections { get; init; } = 15;
+    public int MinDomains { get; init; } = 5;
+    public int RecheckSeconds { get; init; } = 60;
+
+    [JsonIgnore]
+    public bool IsValid => WindowSeconds is >= 10 and <= 300 && MinConnections is >= 2 and <= 10000
+        && MinDomains is >= 2 and <= 100 && RecheckSeconds is >= 10 and <= 3600;
+}
+
 public sealed record WebHealthSettings
 {
     public bool PreserveDegradation { get; init; } = true;
@@ -128,8 +141,10 @@ public sealed record WebRouteSettings
     public WebHealthSettings Health { get; init; } = new();
     public WebShadowSettings Shadow { get; init; } = new();
 
-    // Passive comparisons never wake the probe worker or invalidate a pending decision.
-    public WebRouteSettings Live() => this with { Shadow = new() };
+    public WebStallSettings TrafficStall { get; init; } = new();
+
+    // Sampler and shadow tuning must not reset the live scoring policy.
+    public WebRouteSettings Live() => this with { Shadow = new(), TrafficStall = new() };
 
     public WebJournalSettings Journal { get; init; } = new();
     public WebAdaptiveSettings AdaptivePeak { get; init; } = new();
@@ -151,7 +166,7 @@ public sealed record WebRouteSettings
     public int IntervalMinutes { get; init; } = 5;
 
     [JsonIgnore]
-    public bool IsValid => Health is { IsValid: true } && Shadow is { IsValid: true }
+    public bool IsValid => TrafficStall is { IsValid: true } && Health is { IsValid: true } && Shadow is { IsValid: true }
         && Journal is { SampleSeconds: >= 1 and <= 60, RetentionDays: >= 1 and <= 90 }
         && AdaptivePeak is { IsValid: true } && Shortlist is { IsValid: true }
         && CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15

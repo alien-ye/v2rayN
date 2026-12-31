@@ -105,6 +105,7 @@ public partial class E2ePoolsWindow
         {
             Health = CoreManager.Instance.E2eSettings.Health,
             Shadow = CoreManager.Instance.E2eSettings.Shadow,
+            TrafficStall = CoreManager.Instance.E2eSettings.TrafficStall,
             Journal = CoreManager.Instance.E2eSettings.Journal,
             AdaptivePeak = CoreManager.Instance.E2eSettings.AdaptivePeak,
             Shortlist = CoreManager.Instance.E2eSettings.Shortlist,

@@ -46,8 +46,7 @@ public sealed class AutoE2eService(AutoE2ePlan plan, SpeedTestItem settings, int
         }
         if (status != 0 && _probing.TryGetValue(tag, out var signal)
             && Uri.TryCreate(settings.SpeedPingTestUrl, UriKind.Absolute, out var uri)
-            && line.Contains($"open connection to {uri.IdnHost}:{uri.Port} using outbound/shadowsocks[{tag}]",
-                StringComparison.OrdinalIgnoreCase))
+            && WebRouteFailureMonitor.IsProbeTarget(line, uri))
         {
             signal.TrySetResult(status);
             return;

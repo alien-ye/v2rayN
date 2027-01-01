@@ -1974,6 +1974,9 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="E2ePeakList" xml:space="preserve">
     <value>Peak shortlist {0}/{1}</value>
   </data>
+  <data name="E2eQuad" xml:space="preserve">
+    <value>First {0} / repeats {1}, {2}, {3} ms · warm median {4:0.0} ms · adjusted {5:0.0} ms</value>
+  </data>
   <data name="E2eTriple" xml:space="preserve">
     <value>First {0} / repeats {1}, {2} ms · adjusted {3:0.0} ms</value>
   </data>

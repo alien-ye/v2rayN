@@ -102,6 +102,7 @@ def build(root, catalog=(), snapshot=None):
                 ranking = decision.get("Ranked", [])
                 baseline = sample.get("Reference") or {}
                 signal = signals.get(tag, {})
+                scoring = sample.get("Scoring") or {}
                 reference = signal.get("History") or {}
                 status = ("OK" if timing["Success"] else "Timeout" if timing["TimedOut"]
                           else f"Proxy {timing['ProxyStatus']}" if timing["ProxyStatus"]
@@ -114,7 +115,9 @@ def build(root, catalog=(), snapshot=None):
                                decision.get("Reason"), tag, signal.get("EmaMs"), (reference.get("Center") or {}).get("Cost"),
                                (signal.get("Guarded") or {}).get("Cost"), (signal.get("Mixed") or {}).get("Cost"),
                                signal.get("FirstRatio"), signal.get("WarmRatio"), reference.get("Samples"),
-                               reference.get("Buckets"), tag in entry.get("Verification", [])])
+                               reference.get("Buckets"), tag in entry.get("Verification", []),
+                               timing.get("FourthMs") or None, scoring.get("Cost"), scoring.get("WarmMs"),
+                               scoring.get("ColdSpike")])
                 counts[tag, "featured"] += int(tag in (entry.get("Updated") or []))
                 counts[tag, "selected"] += int(tag == entry["After"])
             e = entry.get("Evidence") or {}
@@ -238,7 +241,7 @@ def build(root, catalog=(), snapshot=None):
         "domains": ("域名归属", "域名 订阅 节点 策略组 连接数 上传B 下载B 最近观测 标签", domain_rows),
         "mapping": ("节点映射", "订阅 节点 策略组 落地 标签 月付", mapping),
         "switches": ("启用与切换", "时间 原因 原节点 订阅 节点 策略组 落地 当时标签", switches[::-1]),
-        "probes": ("逐轮测速", "时间 订阅 节点 策略组 测前选中 测后选中 精选 状态 首次ms 二次ms 三次ms 综合ms 排序分 抖动ms 基线ms 基线抖动 排名 重试 选路依据 标签 EMA毫秒 分段基线 修正基线 混合基线 首次比 复用比 历史样本 时间桶 复核候选", probes[::-1]),
+        "probes": ("逐轮测速", "时间 订阅 节点 策略组 测前选中 测后选中 精选 状态 首次ms 二次ms 三次ms 综合ms 排序分 抖动ms 基线ms 基线抖动 排名 重试 选路依据 标签 EMA毫秒 分段基线 修正基线 混合基线 首次比 复用比 历史样本 时间桶 复核候选 四次ms 对照耗时ms 对照复用ms 首次尖峰", probes[::-1]),
         "evidence": ("拥堵证据", "时间 初始 结果 可比 失败 延迟比 抖动比 信号 拥堵票 恢复票 补测 选路依据 之前 之后 全局 测前线路 抽测可用性 短期基线 劣化轮 非软样本 硬失败 无基线失败 失败订阅 超时 代理错误 软失败 失败票 告警 故障持续 成功订阅 全批非软 全批硬失败 同批复核 仅诊断", evidence[::-1]),
         "shadow": ("后台对照", "时间 历史状态 全局 修正判定 混合判定 测前 实际 评分建议 EMA建议 门槛ms 长尾线ms 尖峰数 建议复测 模拟绕过保持 实际标签 评分标签 EMA标签 下轮实际ms 下轮评分ms 下轮EMAms", comparisons[::-1])
     }
@@ -278,7 +281,7 @@ performance:'搜索“平时”或“高峰”。默认按各时段参考分升�
 subscriptions:'包含历史有记录的线路。直连单列。',domains:'按下载字节排序。点击连接数可查看活跃连接最多的域名。',
 mapping:'标签对应 sing-box 日志中的双跳出站。空白月付表示缺少计费标记。',
 switches:'按最近时间优先展示。Initial 表示启动，Confirmed 表示复测确认。',
-probes:'点击表头排序。每条线路每轮一行，重试后取最后一次结果。全部尝试保留在原始 JSONL 文件中。',
+probes:'点击表头排序。每条线路每轮一行，重试后取最后一次结果。对照耗时不参与选路。全部尝试保留在原始 JSONL 文件中。',
 shadow:'评分与 EMA 建议仅比较本批排序和即时优势。下轮三列取同会话 10 分钟内紧接的完整轮次，空白表示没有共同观测，失败单列标记。',
 evidence:'告警仅在首次确认时标记。仅诊断的复核不进入选路和评分。Inconclusive 表示证据不足。Slow、Noisy、Failing、Trips 分别表示延迟、抖动、失败率和业务熔断信号。'};
 let rows,idx,sign;

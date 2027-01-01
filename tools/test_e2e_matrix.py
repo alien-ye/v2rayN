@@ -42,6 +42,9 @@ class MatrixTests(unittest.TestCase):
             with (logs / "rounds-test.jsonl").open("w", encoding="utf-8") as out:
                 for i in range(5):
                     updated = dict(row, At=f"2026-01-01T20:3{i}:30+08:00", Session="s" if i < 4 else "new")
+                    if i == 4:
+                        updated["Samples"] = [dict(sample, Timing=dict(timing, FourthMs=110),
+                                                   Scoring=dict(Cost=110, WarmMs=100, ColdSpike=False))]
                     if i == 0:
                         updated["TrafficStall"] = dict(Connections=20, Domains=6)
                     if i in (2, 3):
@@ -64,6 +67,8 @@ class MatrixTests(unittest.TestCase):
             self.assertTrue(tables["evidence"][2][1][-6])
             self.assertEqual(tables["evidence"][2][1][-2:], [2, 1])
             self.assertEqual(len(tables["probes"][2]), 5)
+            self.assertEqual(tables["probes"][2][0][-4:], [110, 110, 100, False])
+            self.assertEqual(tables["probes"][2][1][-4:], [None] * 4)
             self.assertEqual(tables["probes"][2][1][20], 125)
             for _, headers, rows in tables.values():
                 for values in rows:

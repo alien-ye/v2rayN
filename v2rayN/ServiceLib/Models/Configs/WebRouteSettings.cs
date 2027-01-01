@@ -44,7 +44,7 @@ public sealed record WebShortlistSettings
         && PeakStartHour % 3 == 0 && PeakEndHour % 3 == 0
         && RotationSlots is >= 1 and <= 4 && RotationMinutes is >= 5 and <= 1440
         && CoverageMinutes is >= 0 and <= 1440 && RefreshSeconds is 0 or >= 15 and <= 300
-        && RequestsPerProbe is 2 or 3
+        && RequestsPerProbe is 2 or 3 or 4
         && MinSuccesses is >= 2 and <= 5 && ReliabilityPercent is >= 50 and <= 100;
 }
 
@@ -135,16 +135,33 @@ public sealed record WebShadowSettings
         && TailWindow is >= 1 and <= 50 && TailHits >= 1 && TailHits <= TailWindow && TailGapSeconds is >= 5 and <= 3600;
 }
 
+public sealed record WebScoringSettings
+{
+    public bool Enabled { get; init; }
+    public int FirstWeightPercent { get; init; } = 10;
+    public int ColdCapFloorMs { get; init; } = 1200;
+    public double ColdCapMultiplier { get; init; } = 4.5;
+    public bool RobustWarm { get; init; }
+    public int ColdSpikeMs { get; init; } = 1500;
+
+    [JsonIgnore]
+    public bool IsValid => FirstWeightPercent is >= 0 and <= 50
+        && ColdCapFloorMs is >= 200 and <= 10000
+        && ColdCapMultiplier is >= 1.5 and <= 20
+        && ColdSpikeMs is >= 300 and <= 10000;
+}
+
 [Serializable]
 public sealed record WebRouteSettings
 {
+    public WebScoringSettings Scoring { get; init; } = new();
     public WebHealthSettings Health { get; init; } = new();
     public WebShadowSettings Shadow { get; init; } = new();
 
     public WebStallSettings TrafficStall { get; init; } = new();
 
     // Sampler and shadow tuning must not reset the live scoring policy.
-    public WebRouteSettings Live() => this with { Shadow = new(), TrafficStall = new() };
+    public WebRouteSettings Live() => this with { Shadow = new(), TrafficStall = new(), Scoring = new() };
 
     public WebJournalSettings Journal { get; init; } = new();
     public WebAdaptiveSettings AdaptivePeak { get; init; } = new();
@@ -166,7 +183,7 @@ public sealed record WebRouteSettings
     public int IntervalMinutes { get; init; } = 5;
 
     [JsonIgnore]
-    public bool IsValid => TrafficStall is { IsValid: true } && Health is { IsValid: true } && Shadow is { IsValid: true }
+    public bool IsValid => Scoring is { IsValid: true } && TrafficStall is { IsValid: true } && Health is { IsValid: true } && Shadow is { IsValid: true }
         && Journal is { SampleSeconds: >= 1 and <= 60, RetentionDays: >= 1 and <= 90 }
         && AdaptivePeak is { IsValid: true } && Shortlist is { IsValid: true }
         && CircuitBreaker is { IsValid: true } && MonthlyBonusMs is >= 0 and <= 15

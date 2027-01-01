@@ -58,7 +58,8 @@ public class WebJournalTests
             detector.Begin([route], now);
             var good = new WebTiming(400, 110) { ThirdMs = 120, Retried = true };
             var tag = plan.Tag(route.Front);
-            using (var trace = new WebRoundTrace(plan, usage, journal, new(), now, tag, detector, [route, diagnostic], null))
+            var options = new WebRouteSettings { Scoring = new() { Enabled = true, ColdSpikeMs = 350 } };
+            using (var trace = new WebRoundTrace(plan, usage, journal, options, now, tag, detector, [route, diagnostic], null))
             {
                 trace.HealthOnly = new HashSet<E2eRoute> { diagnostic };
                 trace.KnownBeforeProbe = new HashSet<E2eRoute> { route };
@@ -83,11 +84,15 @@ public class WebJournalTests
             await check["KnownBeforeProbe"]!.GetValue<bool>().Should().BeFalse();
             await check["CanVote"]!.GetValue<bool>().Should().BeTrue();
             await check["Score"].Should().BeNull();
+            await check["Scoring"].Should().BeNull();
             var row = entry["Samples"]![0]!;
             await row["KnownBeforeProbe"]!.GetValue<bool>().Should().BeTrue();
             await row["Reference"]!["Cost"]!.GetValue<double>().Should().BeEqualTo(200d);
             await row["Attempts"]!.AsArray().Count.Should().BeEqualTo(2);
             await row["Timing"]!["ThirdMs"]!.GetValue<int>().Should().BeEqualTo(120);
+            await row["Timing"]!["Cost"]!.GetValue<double>().Should().BeEqualTo(172d);
+            await row["Scoring"]!["Cost"]!.GetValue<double>().Should().BeEqualTo(143.5);
+            await row["Scoring"]!["ColdSpike"]!.GetValue<bool>().Should().BeTrue();
             await row["Route"]!["PolicyGroup"]!.ToString().Should().BeEqualTo("policy");
         }
         finally

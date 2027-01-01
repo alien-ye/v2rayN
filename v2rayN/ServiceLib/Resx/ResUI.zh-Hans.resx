@@ -1966,6 +1966,9 @@
   <data name="E2ePeakList" xml:space="preserve">
     <value>晚高峰精选 {0}/{1}</value>
   </data>
+  <data name="E2eQuad" xml:space="preserve">
+    <value>首次 {0} / 后续 {1}、{2}、{3} ms · 后续中位数 {4:0.0} ms · 综合 {5:0.0} ms</value>
+  </data>
   <data name="E2eTriple" xml:space="preserve">
     <value>首次 {0} / 第二次 {1} / 第三次 {2} ms · 综合 {3:0.0} ms</value>
   </data>

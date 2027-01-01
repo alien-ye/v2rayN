@@ -306,7 +306,8 @@ public static class E2eSpeedtestService
 
         var first = await TimeRequest();
         var repeat = first == 0 ? 0 : await TimeRequest();
-        var third = repeat > 0 && requests == 3 ? await TimeRequest() : 0;
-        return new WebTiming(first, repeat, status) { ThirdMs = third };
+        var third = repeat > 0 && requests >= 3 ? await TimeRequest() : 0;
+        var fourth = third > 0 && requests >= 4 ? await TimeRequest() : 0;
+        return new WebTiming(first, repeat, status) { ThirdMs = third, FourthMs = fourth };
     }
 }

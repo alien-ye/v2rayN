@@ -106,23 +106,52 @@ public sealed class WebRouteFailureMonitor
             || string.Equals(host, primary?.TrimEnd('.'), StringComparison.OrdinalIgnoreCase) ? null : host;
     }
 
+    // TryParse has already validated the outbound and extracted its tag.
+    // Match the endpoint immediately before that same outbound, independent of protocol.
+    public static bool IsProbeTarget(string line, Uri target)
+    {
+        var end = line.LastIndexOf(" using outbound/", StringComparison.Ordinal);
+        return end > 0 && line.AsSpan(0, end).EndsWith($"open connection to {target.IdnHost}:{target.Port}",
+            StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool TryParse(string line, out string tag, out int status)
     {
         tag = "";
         status = 0;
-        const string marker = "using outbound/shadowsocks[";
+        const string marker = "using outbound/";
         var start = line.LastIndexOf(marker, StringComparison.Ordinal);
         if (start < 0)
         {
             return false;
         }
         start += marker.Length;
-        const int length = 20; // e2e- plus 16 hex digits
-        if (line.Length <= start + length || !line.AsSpan(start).StartsWith("e2e-"))
+        var bracket = line.IndexOf('[', start);
+        if (bracket <= start)
         {
             return false;
         }
-        var suffix = line.AsSpan(start + length).TrimEnd();
+        foreach (var ch in line.AsSpan(start, bracket - start))
+        {
+            if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('_' or '-'))
+            {
+                return false;
+            }
+        }
+        var tagStart = bracket + 1;
+        const int length = 20; // e2e- plus 16 hex digits
+        if (line.Length <= tagStart + length || !line.AsSpan(tagStart).StartsWith("e2e-"))
+        {
+            return false;
+        }
+        foreach (var ch in line.AsSpan(tagStart + 4, length - 4))
+        {
+            if (!Uri.IsHexDigit(ch))
+            {
+                return false;
+            }
+        }
+        var suffix = line.AsSpan(tagStart + length).TrimEnd();
         status = suffix switch
         {
             "]: unexpected HTTP response status: 503" => 503,
@@ -135,7 +164,7 @@ public sealed class WebRouteFailureMonitor
         {
             return false;
         }
-        tag = line.Substring(start, length);
+        tag = line.Substring(tagStart, length);
         return true;
     }
 

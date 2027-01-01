@@ -402,3 +402,17 @@ FodyWeavers.xsd
 # JetBrains Rider
 .idea/
 *.sln.iml
+
+# Local development and credentials
+.env*
+!.env.example
+*.key
+*.pem
+.venv/
+.codectx/
+
+# Private E2E monitoring data and local report output
+e2e-history/
+e2e-usage.jsonl
+e2e-report/
+tools/__pycache__/

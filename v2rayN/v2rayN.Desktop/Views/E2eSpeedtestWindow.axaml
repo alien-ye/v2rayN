@@ -1,0 +1,32 @@
+<Window
+    x:Class="v2rayN.Desktop.Views.E2eSpeedtestWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
+    xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    Title="{x:Static vms:E2eSpeedtestViewModel.MenuTitle}"
+    Width="780" Height="540" MinWidth="590" MinHeight="360"
+    x:DataType="vms:E2eSpeedtestViewModel"
+    WindowStartupLocation="CenterOwner">
+    <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
+        <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" />
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <Button x:Name="btnExit" Content="{x:Static vms:E2eSpeedtestViewModel.ChooseExit}" IsEnabled="{Binding !Busy}" />
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding ExitLabel}" TextTrimming="CharacterEllipsis" />
+            <Button x:Name="btnRun" Grid.Column="2" Content="{x:Static vms:E2eSpeedtestViewModel.Start}" IsEnabled="{Binding !Busy}" />
+        </Grid>
+        <DataGrid Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding Results}"
+                  CanUserSortColumns="False" CanUserResizeColumns="True" HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Width="*" Binding="{Binding Front}" Header="{x:Static resx:ResUI.LvPrevProfile}" />
+                <DataGridTextColumn Width="100" Binding="{Binding Core}" Header="Core" />
+                <DataGridTextColumn Width="125" Binding="{Binding First}" Header="{x:Static vms:E2eSpeedtestViewModel.FirstHeader}" />
+                <DataGridTextColumn Width="140" Binding="{Binding Repeat}" Header="{x:Static vms:E2eSpeedtestViewModel.RepeatHeader}" />
+            </DataGrid.Columns>
+        </DataGrid>
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Text="{Binding Status}" TextWrapping="Wrap" />
+            <Button x:Name="btnCancel" Grid.Column="1" Content="{x:Static resx:ResUI.TbCancel}" IsEnabled="{Binding Busy}" />
+        </Grid>
+    </Grid>
+</Window>

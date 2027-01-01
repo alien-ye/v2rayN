@@ -28,6 +28,7 @@ public class SimpleViewLocator : IDataTemplate
         RegisterViewFactory<MsgViewModel, MsgView>();
         RegisterViewFactory<OptionSettingViewModel, OptionSettingWindow>();
         RegisterViewFactory<ProfilesSelectViewModel, ProfilesSelectWindow>();
+        RegisterViewFactory<E2eSpeedtestViewModel, E2eSpeedtestWindow>();
         RegisterViewFactory<ProfilesViewModel, ProfilesView>();
         RegisterViewFactory<RoutingRuleDetailsViewModel, RoutingRuleDetailsWindow>();
         RegisterViewFactory<RoutingRuleSettingViewModel, RoutingRuleSettingWindow>();

@@ -16,6 +16,17 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         _config = AppManager.Instance.Config;
 
         menuSelectAll.Click += menuSelectAll_Click;
+        menuE2eSpeed.Click += async (_, _) =>
+        {
+            var ids = lstProfiles.SelectedItems.Cast<ProfileItemModel>().Where(p => !p.ConfigType.IsComplexType())
+                .Select(p => p.IndexId).ToList();
+            if (ids.Count == 0)
+            {
+                NoticeManager.Instance.Enqueue(ResUI.PleaseSelectServer);
+                return;
+            }
+            await AppManager.Instance.WindowDialog.ShowDialogAsync(new E2eSpeedtestViewModel(ids));
+        };
         btnAutofitColumnWidth.Click += BtnAutofitColumnWidth_Click;
         txtServerFilter.KeyDown += TxtServerFilter_KeyDown;
         lstProfiles.KeyDown += LstProfiles_KeyDown;

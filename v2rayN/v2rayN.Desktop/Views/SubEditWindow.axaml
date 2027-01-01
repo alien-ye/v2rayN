@@ -160,13 +160,20 @@
                     Margin="{StaticResource Margin4}"
                     VerticalAlignment="Center"
                     Text="{x:Static resx:ResUI.LvConvertTarget}" />
-                <ComboBox
-                    x:Name="cmbConvertTarget"
+                <StackPanel
                     Grid.Row="6"
                     Grid.Column="1"
-                    Width="200"
-                    Margin="{StaticResource Margin4}"
-                    ToolTip.Tip="{x:Static resx:ResUI.LvConvertTargetTip}" />
+                    Orientation="Horizontal">
+                    <ComboBox
+                        x:Name="cmbConvertTarget"
+                        Width="200"
+                        Margin="{StaticResource Margin4}"
+                        ToolTip.Tip="{x:Static resx:ResUI.LvConvertTargetTip}" />
+                    <CheckBox
+                        x:Name="chkClashProxies"
+                        Margin="{StaticResource Margin4}"
+                        VerticalAlignment="Center" />
+                </StackPanel>
 
                 <TextBlock
                     Grid.Row="7"

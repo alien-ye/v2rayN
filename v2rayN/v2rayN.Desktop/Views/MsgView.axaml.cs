@@ -9,6 +9,7 @@ public partial class MsgView : ReactiveUserControl<MsgViewModel>
     public MsgView()
     {
         InitializeComponent();
+        btnE2ePools.Content = ServiceLib.Services.AutoE2ePlan.Text("PoolTitle");
         txtMsg.TextArea.TextView.Options.EnableHyperlinks = false;
 
         this.WhenActivated(disposables =>
@@ -28,6 +29,22 @@ public partial class MsgView : ReactiveUserControl<MsgViewModel>
                 kv => kv.Key,
                 kv => (IBrush)new SolidColorBrush(Color.Parse(kv.Value))
             ));
+    }
+
+    private E2ePoolsWindow? _poolsWindow;
+
+    private void ShowE2ePools(object? sender, RoutedEventArgs e)
+    {
+        if (_poolsWindow != null)
+        {
+            _poolsWindow.Activate();
+        }
+        else if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            _poolsWindow = new E2ePoolsWindow();
+            _poolsWindow.Closed += (_, _) => _poolsWindow = null;
+            _poolsWindow.Show(owner);
+        }
     }
 
     private void ShowMsg(object msg)

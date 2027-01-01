@@ -2,6 +2,7 @@ namespace ServiceLib.ViewModels;
 
 public partial class ProfilesViewModel : MyReactiveObject
 {
+    internal Func<HashSet<string>, Task>? AfterDeletion { get; set; }
     public Interaction<string, bool> ShowYesNoInteraction { get; } = new();
     public Interaction<ProfileItem, bool> SaveFileDialogInteraction { get; } = new();
     public Interaction<string, RxVoid> SetClipboardDataInteraction { get; } = new();
@@ -895,6 +896,10 @@ public partial class ProfilesViewModel : MyReactiveObject
             return;
         }
         await ConfigHandler.DeleteSubItem(_config, item.Id);
+        if (AfterDeletion != null)
+        {
+            await AfterDeletion([item.Id]);
+        }
 
         await RefreshSubscriptions();
         await SubSelectedChangedAsync();

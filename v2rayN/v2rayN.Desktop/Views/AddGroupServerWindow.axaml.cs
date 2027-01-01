@@ -16,12 +16,15 @@ public partial class AddGroupServerWindow : WindowBase<AddGroupServerViewModel>
         cmbCoreType.ItemsSource = Global.CoreTypes;
         cmbPolicyGroupType.ItemsSource = new List<string>
         {
+            AddGroupServerViewModel.AutoE2eTitle,
             ResUI.TbLeastPing,
             ResUI.TbFallback,
             ResUI.TbRandom,
             ResUI.TbRoundRobin,
             ResUI.TbLeastLoad,
         };
+        cmbPolicyGroupType.SelectionChanged += (_, _) =>
+            txtAutoHelp.IsVisible = cmbPolicyGroupType.SelectedItem as string == AddGroupServerViewModel.AutoE2eTitle;
         cmbFilter.ItemsSource = Global.PolicyGroupDefaultFilterList;
 
         this.WhenActivated(disposables =>

@@ -54,13 +54,25 @@ public class CoreConfigContextBuilder
             ProtectCoreTypeList = config.TunModeItem.EnableTun ? [ECoreType.Xray, ECoreType.sing_box] : []
         };
         var validatorResult = NodeValidatorResult.Empty();
-        var (actNode, nodeValidatorResult) = await ResolveNodeAsync(context, node);
+        var autoE2e = node.ConfigType == EConfigType.PolicyGroup
+            && node.GetProtocolExtra().MultipleLoad == EMultipleLoad.AutoE2e;
+        var (actNode, nodeValidatorResult) = await ResolveNodeAsync(context, node, !autoE2e);
         if (!nodeValidatorResult.Success)
         {
             return new CoreConfigContextBuilderResult(context, nodeValidatorResult);
         }
         context = context with { Node = actNode };
         validatorResult.Warnings.AddRange(nodeValidatorResult.Warnings);
+        if (autoE2e)
+        {
+            var plan = await AutoE2ePlan.ResolveAsync(context);
+            if (plan == null)
+            {
+                validatorResult.Errors.Add(AutoE2ePlan.Text("AutoInvalid"));
+                return new CoreConfigContextBuilderResult(context, validatorResult);
+            }
+            context = context with { AutoE2e = plan };
+        }
         if (!(context.RoutingItem?.RuleSet.IsNullOrEmpty() ?? true))
         {
             var rules = JsonUtils.Deserialize<List<RulesItem>>(context.RoutingItem?.RuleSet) ?? [];

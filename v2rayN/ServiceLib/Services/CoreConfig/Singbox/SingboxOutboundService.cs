@@ -4,6 +4,11 @@ public partial class CoreConfigSingboxService
 {
     private void GenOutbounds()
     {
+        if (context.AutoE2e is { } plan)
+        {
+            GenAutomaticRoutes(plan);
+            return;
+        }
         var proxyOutbounds = BuildAllProxyOutbounds();
         FillRangeProxy(proxyOutbounds, _coreConfig, true);
     }

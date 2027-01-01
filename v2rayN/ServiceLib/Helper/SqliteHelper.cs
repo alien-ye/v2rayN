@@ -23,6 +23,9 @@ public sealed class SQLiteHelper
         return _db.CreateTable<T>();
     }
 
+    public Task RunInTransactionAsync(Action<SQLiteConnection> action)
+        => _dbAsync.RunInTransactionAsync(action);
+
     public async Task<int> InsertAllAsync(IEnumerable models)
     {
         return await _dbAsync.InsertAllAsync(models, runInTransaction: true).ConfigureAwait(false);
@@ -58,9 +61,9 @@ public sealed class SQLiteHelper
         return await _dbAsync.DeleteAllAsync<T>();
     }
 
-    public async Task<int> ExecuteAsync(string sql)
+    public async Task<int> ExecuteAsync(string sql, params object[] args)
     {
-        return await _dbAsync.ExecuteAsync(sql);
+        return await _dbAsync.ExecuteAsync(sql, args);
     }
 
     public async Task<List<T>> QueryAsync<T>(string sql) where T : new()

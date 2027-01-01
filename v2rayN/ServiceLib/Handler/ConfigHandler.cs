@@ -1639,6 +1639,71 @@ public static class ConfigHandler
 
     #region Batch add servers
 
+    private static Task<int> PrepareServer(Config config, ProfileItem profileItem)
+    {
+        return profileItem.ConfigType switch
+        {
+            EConfigType.VMess => AddVMessServer(config, profileItem, false),
+            EConfigType.Shadowsocks => AddShadowsocksServer(config, profileItem, false),
+            EConfigType.SOCKS => AddSocksServer(config, profileItem, false),
+            EConfigType.Trojan => AddTrojanServer(config, profileItem, false),
+            EConfigType.VLESS => AddVlessServer(config, profileItem, false),
+            EConfigType.Hysteria2 => AddHysteria2Server(config, profileItem, false),
+            EConfigType.TUIC => AddTuicServer(config, profileItem, false),
+            EConfigType.WireGuard => AddWireguardServer(config, profileItem, false),
+            EConfigType.Anytls => AddAnytlsServer(config, profileItem, false),
+            EConfigType.Naive => AddNaiveServer(config, profileItem, false),
+            EConfigType.MASQUE => AddMasqueServer(config, profileItem, false),
+            _ => Task.FromResult(-1),
+        };
+    }
+
+    public static async Task<(int Imported, int Total)> ImportClashProxies(Config config, SubItem sub, string content)
+    {
+        var candidates = ClashFmt.ResolveProxies(content, out var total);
+        if (sub.Id.IsNullOrEmpty() || candidates.Count == 0)
+        {
+            return (0, total);
+        }
+
+        var existing = await AppManager.Instance.ProfileItems(sub.Id) ?? [];
+        // Retain references, statistics and selection across endpoint rotations.
+        // Never borrow an ID from a manual profile or an ambiguous name.
+        var ids = existing.Where(p => p.IsSub).GroupBy(p => (p.ConfigType, p.Remarks))
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().IndexId);
+        List<ProfileItem> profiles = [];
+        foreach (var group in candidates.GroupBy(p => (p.ConfigType, p.Remarks)))
+        {
+            if (!Utils.IsRegexMatch(group.Key.Remarks, sub.Filter))
+            {
+                continue;
+            }
+            foreach (var item in group)
+            {
+                item.Subid = sub.Id;
+                item.IsSub = true;
+                if (group.Count() == 1 && ids.TryGetValue(group.Key, out var id))
+                {
+                    item.IndexId = id;
+                }
+                if (await PrepareServer(config, item) == 0)
+                {
+                    profiles.Add(item);
+                }
+            }
+        }
+
+        if (profiles.Count > 0)
+        {
+            await SQLiteHelper.Instance.RunInTransactionAsync(db =>
+            {
+                db.Execute("DELETE FROM ProfileItem WHERE IsSub = 1 AND Subid = ?", sub.Id);
+                db.InsertAll(profiles, runInTransaction: false);
+            });
+        }
+        return (profiles.Count, total);
+    }
+
     /// <summary>
     /// Add multiple servers from string data (common protocols)
     /// Parses the string data into server profiles
@@ -1696,23 +1761,7 @@ public static class ConfigHandler
             profileItem.Subid = subid;
             profileItem.IsSub = isSub;
 
-            var addStatus = profileItem.ConfigType switch
-            {
-                EConfigType.VMess => await AddVMessServer(config, profileItem, false),
-                EConfigType.Shadowsocks => await AddShadowsocksServer(config, profileItem, false),
-                EConfigType.SOCKS => await AddSocksServer(config, profileItem, false),
-                EConfigType.Trojan => await AddTrojanServer(config, profileItem, false),
-                EConfigType.VLESS => await AddVlessServer(config, profileItem, false),
-                EConfigType.Hysteria2 => await AddHysteria2Server(config, profileItem, false),
-                EConfigType.TUIC => await AddTuicServer(config, profileItem, false),
-                EConfigType.WireGuard => await AddWireguardServer(config, profileItem, false),
-                EConfigType.Anytls => await AddAnytlsServer(config, profileItem, false),
-                EConfigType.Naive => await AddNaiveServer(config, profileItem, false),
-                EConfigType.MASQUE => await AddMasqueServer(config, profileItem, false),
-                _ => -1,
-            };
-
-            if (addStatus == 0)
+            if (await PrepareServer(config, profileItem) == 0)
             {
                 countServers++;
                 lstAdd.Add(profileItem);
@@ -2231,6 +2280,7 @@ public static class ConfigHandler
             item.Filter = subItem.Filter;
             item.UpdateTime = subItem.UpdateTime;
             item.ConvertTarget = subItem.ConvertTarget;
+            item.ImportClashProxies = subItem.ImportClashProxies;
             item.PrevProfile = subItem.PrevProfile;
             item.NextProfile = subItem.NextProfile;
             item.PreSocksPort = subItem.PreSocksPort;

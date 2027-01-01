@@ -8,9 +8,12 @@ public static class WebRouteLog
     private static string Name(ProfileItem node) => node.Remarks.Replace('\r', ' ').Replace('\n', ' ');
 
     private static string Performance(E2eResult result) => result.Timing.Success
-        ? result.Timing.ThirdMs > 0
-            ? Text("Triple", result.Timing.FirstMs, result.Timing.RepeatMs, result.Timing.ThirdMs, result.Cost)
-            : Text("Performance", result.Timing.FirstMs, result.Timing.RepeatMs, result.Cost)
+        ? result.Timing.FourthMs > 0
+            ? Text("Quad", result.Timing.FirstMs, result.Timing.RepeatMs, result.Timing.ThirdMs,
+                result.Timing.FourthMs, result.Timing.WarmMs, result.Cost)
+            : result.Timing.ThirdMs > 0
+                ? Text("Triple", result.Timing.FirstMs, result.Timing.RepeatMs, result.Timing.ThirdMs, result.Cost)
+                : Text("Performance", result.Timing.FirstMs, result.Timing.RepeatMs, result.Cost)
         : ResUI.OperationFailed;
 
     public static string Format(WebRouteDecision decision, int tested, WebRoutePools pools, WebPageResult? page = null)

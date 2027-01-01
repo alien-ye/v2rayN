@@ -187,7 +187,8 @@ public class WebShortlistTests
         await (s with { PeakStartHour = 17 }).IsValid.Should().BeFalse();
         await (s with { CoverageMinutes = -1 }).IsValid.Should().BeFalse();
         await (s with { RefreshSeconds = 5 }).IsValid.Should().BeFalse();
-        await (s with { RequestsPerProbe = 4 }).IsValid.Should().BeFalse();
+        await (s with { RequestsPerProbe = 4 }).IsValid.Should().BeTrue();
+        await (s with { RequestsPerProbe = 5 }).IsValid.Should().BeFalse();
         await (s with { RotationSlots = 5 }).IsValid.Should().BeFalse();
         await (s with { MinSuccesses = 6 }).IsValid.Should().BeFalse();
         var custom = new WebRouteSettings { Shortlist = s with { NormalSize = 4 } };

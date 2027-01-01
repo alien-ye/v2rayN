@@ -1,15 +1,47 @@
 namespace ServiceLib.Services;
 
-// Time per request for a short page burst: a new connection followed by four
-// lightweight requests. Use the mean of one or two warm observations.
+public sealed record WebProbeComparison(double Cost, double WarmMs, bool ColdSpike);
+
+// Estimate a five-request burst. Use the mean of two warm observations
+// or the median of three when the optional fourth request is enabled.
 public readonly record struct WebTiming(int FirstMs, int RepeatMs, int HttpStatus = 0, bool TimedOut = false, int ProxyStatus = 0)
 {
     public bool Retried { get; init; }
     public bool SoftFailure => ProxyStatus == 0 && HttpStatus is 429 or 503;
     public bool Success => FirstMs > 0 && RepeatMs > 0 && !TimedOut && HttpStatus == 0 && ProxyStatus == 0;
     public int ThirdMs { get; init; }
-    public double WarmMs => ThirdMs > 0 ? (RepeatMs + (double)ThirdMs) / 2 : RepeatMs;
+    public int FourthMs { get; init; }
+
+    private static double Median3(int a, int b, int c) =>
+        Math.Max(Math.Min(a, b), Math.Min(Math.Max(a, b), c));
+
+    public double WarmMs => FourthMs > 0 ? Median3(RepeatMs, ThirdMs, FourthMs)
+        : ThirdMs > 0 ? (RepeatMs + (double)ThirdMs) / 2 : RepeatMs;
     public double Cost => Success ? (0.2 * FirstMs) + (0.8 * WarmMs) : 0;
+
+    // Project an alternative only when writing the journal. Never replace
+    // the timing used by live selection, route history or EMA.
+    public WebProbeComparison? CompareScoring(WebScoringSettings scoring)
+    {
+        if (!Success || !scoring.Enabled)
+        {
+            return null;
+        }
+        var warm = WarmMs;
+        if (scoring.RobustWarm && ThirdMs > 0 && FourthMs == 0)
+        {
+            var lo = Math.Min(RepeatMs, ThirdMs);
+            var hi = Math.Max(RepeatMs, ThirdMs);
+            if (hi > lo * 1.8 && hi - lo >= 100)
+            {
+                warm = lo;
+            }
+        }
+        var cap = Math.Max(scoring.ColdCapFloorMs, warm * scoring.ColdCapMultiplier);
+        var weight = scoring.FirstWeightPercent / 100.0;
+        var cost = weight * Math.Min(FirstMs, cap) + (1 - weight) * warm;
+        return new(Math.Round(cost, 1), warm, FirstMs > scoring.ColdSpikeMs);
+    }
 }
 
 public record E2eResult(E2eRoute Route, WebTiming Timing)

@@ -46,6 +46,7 @@ public sealed class WebRoundTrace(AutoE2ePlan plan, WebRouteUsage usage, WebProb
             CanVote = CanVote.Contains(route),
             Attempts = _attempts.GetValueOrDefault(tag),
             Timing = result?.Timing,
+            Scoring = HealthOnly.Contains(route) ? null : result?.Timing.CompareScoring(options.Scoring),
             Score = !HealthOnly.Contains(route) && result != null && double.IsFinite(result.Cost) ? result.Cost : (double?)null,
             h.TypicalMs,
             h.JitterMs,

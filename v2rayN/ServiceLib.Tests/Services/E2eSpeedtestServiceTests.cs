@@ -187,6 +187,70 @@ public class E2eSpeedtestServiceTests
     }
 
     [Test]
+    public async Task Scoring_OnlyComparesAndNeverReplacesLiveCost()
+    {
+        var scoring = new WebScoringSettings { Enabled = true };
+        var cold = new WebTiming(2815, 220) { ThirdMs = 220, FourthMs = 220 };
+        await cold.CompareScoring(scoring).Should().BeEqualTo(new WebProbeComparison(318, 220, true));
+        await cold.CompareScoring(scoring with { ColdSpikeMs = 3000 })!.ColdSpike.Should().BeFalse();
+        await cold.Cost.Should().BeEqualTo(739d);
+        await cold.CompareScoring(new()).Should().BeNull();
+        await new WebTiming(0, 0, TimedOut: true).CompareScoring(scoring).Should().BeNull();
+
+        var triple = new WebTiming(379, 1325) { ThirdMs = 184 };
+        await triple.CompareScoring(scoring)!.WarmMs.Should().BeEqualTo(754.5);
+        await triple.CompareScoring(scoring with { RobustWarm = true })!.WarmMs.Should().BeEqualTo(184d);
+        await triple.WarmMs.Should().BeEqualTo(754.5);
+        var settings = new WebRouteSettings { Scoring = scoring };
+        await settings.Live().Should().BeEqualTo(new WebRouteSettings().Live());
+        await (settings with { Scoring = scoring with { FirstWeightPercent = -1 } }).IsValid.Should().BeFalse();
+    }
+
+    [Test]
+    [Arguments(1325, 184, 186)]
+    [Arguments(184, 186, 1325)]
+    [Arguments(186, 1325, 184)]
+    public async Task QuadProbe_UsesWarmMedian(int a, int b, int c)
+    {
+        var timing = new WebTiming(400, a) { ThirdMs = b, FourthMs = c };
+        await timing.WarmMs.Should().BeEqualTo(186d);
+        await Math.Round(timing.Cost, 1).Should().BeEqualTo(228.8);
+    }
+
+    [Test]
+    public async Task QuadProbe_ShouldSendFourRequestsAndPopulateFourthMs()
+    {
+        var handler = new Handler(HttpStatusCode.NoContent);
+        using var client = new HttpClient(handler);
+        var result = await E2eSpeedtestService.MeasureHttpAsync(client, "https://example.test/generate_204", default, 4);
+        await handler.Requests.Count.Should().BeEqualTo(4);
+        await (result.FourthMs > 0).Should().BeTrue();
+    }
+
+    [Test]
+    [Arguments("shadowsocks")]
+    [Arguments("vless")]
+    [Arguments("trojan")]
+    public async Task FailureMonitorTryParse_ShouldMatchAnyOutboundType(string outboundType)
+    {
+        var line = $"open connection to 1.2.3.4:443 using outbound/{outboundType}[e2e-886F98932276057A]: dial tcp 1.2.3.4:443: i/o timeout";
+        var ok = WebRouteFailureMonitor.TryParse(line, out var tag, out var status);
+        await ok.Should().BeTrue();
+        await tag.Should().BeEqualTo("e2e-886F98932276057A");
+        await status.Should().BeEqualTo(0);
+
+        var line503 = $"open connection to www.gstatic.com:443 using outbound/{outboundType}[e2e-886F98932276057A]: unexpected HTTP response status: 503";
+        await WebRouteFailureMonitor.TryParse(line503, out var tag503, out var status503).Should().BeTrue();
+        await tag503.Should().BeEqualTo("e2e-886F98932276057A");
+        await status503.Should().BeEqualTo(503);
+        var target = new Uri("https://www.gstatic.com/generate_204");
+        await WebRouteFailureMonitor.IsProbeTarget(line503, target).Should().BeTrue();
+        await WebRouteFailureMonitor.IsProbeTarget(line, target).Should().BeFalse();
+        await WebRouteFailureMonitor.IsProbeTarget(line503.Replace(":443 ", ":8443 "), target).Should().BeFalse();
+        await WebRouteFailureMonitor.TryParse(line503.Replace("886F", "886Z"), out _, out _).Should().BeFalse();
+    }
+
+    [Test]
     public async Task LargePool_ShouldExploreDespiteMajorityFailuresAndKeepHealthyLeaders()
     {
         var routes = Enumerable.Range(1, 200).Select(i => Route(i)).ToList();
